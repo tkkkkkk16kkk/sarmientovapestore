@@ -21,24 +21,50 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
   }
 
-  const admin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceKey) {
+    return NextResponse.json(
+      { error: "Faltan variables de entorno de Supabase en Vercel." },
+      { status: 500 }
+    );
+  }
+
+  const admin = createClient(supabaseUrl, serviceKey);
 
   // precios y stock REALES desde la base de datos
-  const { data: products } = await admin
+  const { data: products, error: prodError } = await admin
     .from("products")
     .select("id,name,price,stock,active")
     .in("id", items.map((i) => i.id));
+
+  if (prodError) {
+    return NextResponse.json(
+      { error: `Error Supabase: ${prodError.message}` },
+      { status: 500 }
+    );
+  }
 
   const lines: { id: string; name: string; price: number; qty: number }[] = [];
   let total = 0;
   for (const it of items) {
     const qty = Math.floor(Number(it.qty));
     const p = products?.find((x) => x.id === it.id);
-    if (!p || !p.active || qty < 1 || qty > 50) {
-      return NextResponse.json({ error: "Un producto ya no está disponible." }, { status: 400 });
+    if (!p) {
+      return NextResponse.json(
+        { error: `Producto no encontrado en DB (ID carrito: ${it.id}). Vaciá el carrito y agregalo de nuevo.` },
+        { status: 400 }
+      );
+    }
+    if (p.active === false) {
+      return NextResponse.json(
+        { error: `El producto ${p.name} está desactivado (active=false).` },
+        { status: 400 }
+      );
+    }
+    if (qty < 1 || qty > 50) {
+      return NextResponse.json({ error: "Cantidad inválida." }, { status: 400 });
     }
     if (p.stock < qty) {
       return NextResponse.json({ error: `No hay stock suficiente de ${p.name}.` }, { status: 409 });
@@ -61,7 +87,7 @@ export async function POST(req: Request) {
     status: method === "efectivo" ? "efectivo" : "pendiente_pago",
   });
   if (error) {
-    return NextResponse.json({ error: "No se pudo registrar el pedido." }, { status: 500 });
+    return NextResponse.json({ error: `Error al guardar pedido: ${error.message}` }, { status: 500 });
   }
 
   if (method === "efectivo") {
@@ -98,7 +124,7 @@ export async function POST(req: Request) {
 
   if (!res.ok) {
     await admin.from("orders").delete().eq("id", id);
-    return NextResponse.json({ error: "No se pudo generar el link de pago." }, { status: 502 });
+    return NextResponse.json({ error: "No se pudo generar el link de pago en Mercado Pago." }, { status: 502 });
   }
 
   const pref = await res.json();
