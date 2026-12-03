@@ -9,9 +9,9 @@ type Method = "mercadopago" | "efectivo";
 type LastOrder = { id: string; name: string; phone: string; address: string; total: number; lines: string };
 
 const input =
-  "w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-white outline-none focus:border-fuchsia-500";
+  "w-full rounded-xl border border-white/15 bg-zinc-900 px-4 py-3 text-base text-white placeholder:text-zinc-400 outline-none focus:border-fuchsia-500";
 const mainBtn =
-  "w-full rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-500 py-3 font-semibold disabled:opacity-60";
+  "w-full rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-500 py-3 font-semibold text-white shadow-lg transition hover:opacity-95 disabled:opacity-60";
 
 const titles: Record<Step, string> = {
   cart: "Tu carrito",
@@ -55,7 +55,7 @@ export default function CartDrawer() {
       }
 
       if (method === "mercadopago") {
-        window.location.href = data.url; // va a pagar a Mercado Pago
+        window.location.href = data.url;
         return;
       }
 
@@ -82,22 +82,28 @@ export default function CartDrawer() {
       {isOpen && (
         <>
           <motion.div
-            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm"
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={closeAll}
           />
           <motion.aside
-            className="fixed right-0 top-0 z-50 flex h-dvh w-full max-w-md flex-col border-l border-white/10 bg-zinc-950"
+            className="fixed right-0 top-0 z-50 flex h-dvh w-full max-w-md flex-col border-l border-white/15 bg-zinc-950 text-white"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 260, damping: 30 }}
           >
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-              <h2 className="text-xl font-bold">{titles[step]}</h2>
-              <button onClick={closeAll} className="grid h-10 w-10 place-items-center rounded-lg border border-white/10">
+            {/* Cabecera fija */}
+            <div className="flex shrink-0 items-center justify-between border-b border-white/15 px-5 py-4">
+              <h2 className="text-xl font-bold text-white">{titles[step]}</h2>
+              <button
+                type="button"
+                onClick={closeAll}
+                aria-label="Cerrar carrito"
+                className="grid h-10 w-10 place-items-center rounded-lg border border-white/15 bg-zinc-900 text-base font-bold text-white transition hover:border-white/30 hover:bg-zinc-800"
+              >
                 ✕
               </button>
             </div>
@@ -105,83 +111,148 @@ export default function CartDrawer() {
             {step === "cart" && (
               <>
                 <div className="flex-1 space-y-4 overflow-y-auto p-5">
-                  {items.length === 0 && <p className="mt-10 text-center text-zinc-400">Tu carrito está vacío.</p>}
+                  {items.length === 0 && (
+                    <p className="mt-10 text-center text-zinc-400">Tu carrito está vacío.</p>
+                  )}
                   {items.map((i) => (
-                    <div key={i.id} className="flex gap-4 rounded-2xl border border-white/10 bg-white/5 p-3">
+                    <div
+                      key={i.id}
+                      className="flex gap-3.5 rounded-2xl border border-white/15 bg-zinc-900/80 p-3"
+                    >
                       {i.image_url && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={i.image_url} alt={i.name} className="h-20 w-20 rounded-xl object-cover" />
+                        <img
+                          src={i.image_url}
+                          alt={i.name}
+                          className="h-20 w-20 shrink-0 rounded-xl object-cover"
+                        />
                       )}
-                      <div className="flex flex-1 flex-col justify-between">
-                        <div className="flex justify-between gap-2">
-                          <p className="font-semibold leading-tight">{i.name}</p>
-                          <button onClick={() => remove(i.id)} className="text-xs text-zinc-500 hover:text-red-400">
+                      <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="min-w-0 break-words text-sm font-semibold leading-snug text-white">
+                            {i.name}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => remove(i.id)}
+                            className="shrink-0 text-xs font-medium text-zinc-400 transition hover:text-red-400"
+                          >
                             Quitar
                           </button>
                         </div>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            <button onClick={() => setQty(i.id, i.qty - 1)} className="h-8 w-8 rounded-lg border border-white/10">−</button>
-                            <span className="w-5 text-center">{i.qty}</span>
-                            <button onClick={() => setQty(i.id, i.qty + 1)} className="h-8 w-8 rounded-lg border border-white/10">+</button>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setQty(i.id, i.qty - 1)}
+                              className="grid h-8 w-8 place-items-center rounded-lg border border-white/15 bg-zinc-900 text-base font-bold text-white transition hover:border-white/30"
+                            >
+                              −
+                            </button>
+                            <span className="w-5 text-center text-sm font-semibold text-white">
+                              {i.qty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setQty(i.id, i.qty + 1)}
+                              className="grid h-8 w-8 place-items-center rounded-lg border border-white/15 bg-zinc-900 text-base font-bold text-white transition hover:border-white/30"
+                            >
+                              +
+                            </button>
                           </div>
-                          <span className="font-bold text-fuchsia-400">${(i.qty * Number(i.price)).toFixed(2)}</span>
+                          <span className="text-sm font-bold text-fuchsia-400 sm:text-base">
+                            ${(i.qty * Number(i.price)).toFixed(2)}
+                          </span>
                         </div>
                       </div>
                     </div>
                   ))}
                 </div>
                 {items.length > 0 && (
-                  <div className="space-y-3 border-t border-white/10 p-5">
-                    <div className="flex justify-between text-lg font-bold">
+                  <div className="shrink-0 space-y-3 border-t border-white/15 bg-zinc-950 p-5">
+                    <div className="flex items-center justify-between text-lg font-bold text-white">
                       <span>Total</span>
                       <span>${total.toFixed(2)}</span>
                     </div>
-                    <button onClick={() => setStep("form")} className={mainBtn}>Continuar</button>
+                    <button type="button" onClick={() => setStep("form")} className={mainBtn}>
+                      Continuar
+                    </button>
                   </div>
                 )}
               </>
             )}
 
             {step === "form" && (
-              <form onSubmit={submit} className="flex flex-1 flex-col overflow-y-auto">
-                <div className="flex-1 space-y-4 p-5">
-                  <input className={input} placeholder="Nombre y apellido" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-                  <input className={input} placeholder="Teléfono / WhatsApp" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-                  <input className={input} type="email" placeholder="Email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-                  <textarea className={input} rows={3} placeholder="Dirección de entrega" required value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+              <form onSubmit={submit} className="flex flex-1 flex-col overflow-hidden">
+                <div className="flex-1 space-y-3.5 overflow-y-auto p-5">
+                  <input
+                    className={input}
+                    placeholder="Nombre y apellido"
+                    required
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  />
+                  <input
+                    className={input}
+                    placeholder="Teléfono / WhatsApp"
+                    required
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  />
+                  <input
+                    className={input}
+                    type="email"
+                    placeholder="Email"
+                    required
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  />
+                  <textarea
+                    className={input}
+                    rows={3}
+                    placeholder="Dirección de entrega"
+                    required
+                    value={form.address}
+                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                  />
 
-                  <p className="pt-2 text-sm text-zinc-400">Forma de pago</p>
+                  <p className="pt-1 text-sm font-medium text-zinc-300">Forma de pago</p>
                   <div className="grid grid-cols-2 gap-3">
                     {(["mercadopago", "efectivo"] as Method[]).map((m) => (
                       <button
                         type="button"
                         key={m}
                         onClick={() => setMethod(m)}
-                        className={`rounded-xl border px-4 py-3 text-sm font-semibold transition ${
-                          method === m ? "border-fuchsia-500 bg-fuchsia-500/10" : "border-white/10"
+                        className={`rounded-xl border px-3 py-3 text-sm font-semibold text-white transition ${
+                          method === m
+                            ? "border-fuchsia-500 bg-fuchsia-500/15"
+                            : "border-white/15 bg-zinc-900 hover:border-white/30"
                         }`}
                       >
                         {m === "mercadopago" ? "💳 Mercado Pago" : "💵 Efectivo"}
                       </button>
                     ))}
                   </div>
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-xs leading-relaxed text-zinc-400">
                     {method === "mercadopago"
                       ? "Pagás de forma segura con tarjeta, transferencia o dinero en cuenta."
                       : "Coordinamos el pago y la entrega por WhatsApp."}
                   </p>
-                  {error && <p className="text-sm text-red-400">{error}</p>}
+                  {error && <p className="text-sm font-medium text-red-400">{error}</p>}
                 </div>
-                <div className="space-y-3 border-t border-white/10 p-5">
-                  <div className="flex justify-between text-lg font-bold">
+                <div className="shrink-0 space-y-3 border-t border-white/15 bg-zinc-950 p-5">
+                  <div className="flex items-center justify-between text-lg font-bold text-white">
                     <span>Total</span>
                     <span>${total.toFixed(2)}</span>
                   </div>
-                  <button disabled={sending} className={mainBtn}>
+                  <button type="submit" disabled={sending} className={mainBtn}>
                     {sending ? "Procesando..." : method === "mercadopago" ? "Ir a pagar" : "Confirmar pedido"}
                   </button>
-                  <button type="button" onClick={() => setStep("cart")} className="w-full text-sm text-zinc-400">
+                  <button
+                    type="button"
+                    onClick={() => setStep("cart")}
+                    className="w-full py-1 text-sm font-medium text-zinc-300 transition hover:text-white"
+                  >
                     ← Volver al carrito
                   </button>
                 </div>
@@ -189,19 +260,27 @@ export default function CartDrawer() {
             )}
 
             {step === "done-cash" && last && (
-              <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+              <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center text-white">
                 <div className="text-6xl">✅</div>
-                <p className="text-xl font-bold">Pedido registrado</p>
-                <p className="text-zinc-400">Apretá el botón para mandarnos tu pedido por WhatsApp y coordinar el pago y la entrega.</p>
+                <p className="text-xl font-bold text-white">Pedido registrado</p>
+                <p className="text-sm text-zinc-300">
+                  Apretá el botón para mandarnos tu pedido por WhatsApp y coordinar el pago y la entrega.
+                </p>
                 <a
                   href={whatsappLink(cashMessage)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-2 w-full rounded-xl bg-[#25D366] py-3 font-semibold text-black"
+                  className="mt-2 w-full rounded-xl bg-[#25D366] py-3 font-semibold text-black transition hover:opacity-95"
                 >
                   Enviar mi pedido por WhatsApp
                 </a>
-                <button onClick={closeAll} className="text-sm text-zinc-400">Cerrar</button>
+                <button
+                  type="button"
+                  onClick={closeAll}
+                  className="text-sm font-medium text-zinc-300 hover:text-white"
+                >
+                  Cerrar
+                </button>
               </div>
             )}
           </motion.aside>
