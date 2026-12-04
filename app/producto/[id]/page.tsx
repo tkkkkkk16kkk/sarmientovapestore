@@ -6,6 +6,8 @@ import AgeGate from "@/components/AgeGate";
 import Navbar from "@/components/Navbar";
 import ProductDetail from "@/components/ProductDetail";
 import ProductCard from "@/components/ProductCard";
+import Footer from "@/components/Footer";
+import PageSkeleton from "@/components/PageSkeleton";
 
 async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -26,9 +28,12 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   if (product.category) relatedQuery = relatedQuery.eq("category", product.category);
   const { data: related } = await relatedQuery;
 
+  const storeName = settings?.store_name ?? "Mi Tienda";
+  const logoUrl = settings?.logo_url ?? null;
+
   return (
     <>
-      <Navbar storeName={settings?.store_name ?? "Mi Tienda"} logoUrl={settings?.logo_url ?? null} />
+      <Navbar storeName={storeName} logoUrl={logoUrl} />
       <div className="mx-auto max-w-6xl px-4 pb-20 pt-28 sm:px-6">
         <ProductDetail product={product} />
 
@@ -43,6 +48,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
           </section>
         )}
       </div>
+      <Footer storeName={storeName} logoUrl={logoUrl} tagline={settings?.tagline ?? ""} />
     </>
   );
 }
@@ -52,7 +58,7 @@ export default function ProductPage({ params }: { params: Promise<{ id: string }
     <ShopShell>
       <main className="min-h-dvh overflow-x-hidden bg-gradient-to-b from-zinc-950 via-zinc-950 to-black text-white">
         <AgeGate />
-        <Suspense fallback={<div className="grid min-h-dvh place-items-center text-zinc-400">Cargando...</div>}>
+        <Suspense fallback={<PageSkeleton />}>
           <Detail params={params} />
         </Suspense>
       </main>

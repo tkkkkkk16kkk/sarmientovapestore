@@ -1,12 +1,15 @@
 import { Suspense } from "react";
 import { supabase } from "@/lib/supabase";
-import { whatsappLink } from "@/lib/config";
 import ShopShell from "@/components/ShopShell";
 import AgeGate from "@/components/AgeGate";
 import Navbar from "@/components/Navbar";
 import Hero from "@/components/Hero";
+import Benefits from "@/components/Benefits";
 import Catalog from "@/components/Catalog";
+import Footer from "@/components/Footer";
 import SceneBackground from "@/components/SceneBackground";
+import ScrollTop from "@/components/ScrollTop";
+import PageSkeleton from "@/components/PageSkeleton";
 
 async function Content() {
   const [{ data: settings }, { data: products }] = await Promise.all([
@@ -16,34 +19,29 @@ async function Content() {
 
   const storeName = settings?.store_name ?? "Mi Tienda";
   const tagline = settings?.tagline ?? "";
+  const logoUrl = settings?.logo_url ?? null;
 
   return (
     <>
-      <Navbar storeName={storeName} logoUrl={settings?.logo_url ?? null} />
+      <Navbar storeName={storeName} logoUrl={logoUrl} />
       <Hero storeName={storeName} tagline={tagline} />
+      <Benefits />
 
       <section
         id="productos"
         className="bg-gradient-to-b from-transparent via-zinc-950/50 to-zinc-950/80 px-4 py-24 sm:px-6"
       >
         <div className="mx-auto max-w-6xl">
-          <h2 className="mb-10 text-center text-3xl font-bold sm:text-4xl">Productos</h2>
+          <div className="mb-12 text-center">
+            <h2 className="text-3xl font-bold sm:text-4xl">Productos</h2>
+            <div className="mx-auto mt-4 h-1 w-16 rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-500" />
+            <p className="mt-4 text-zinc-400">Elegí el tuyo</p>
+          </div>
           <Catalog products={products ?? []} />
         </div>
       </section>
 
-      <footer id="contacto" className="border-t border-white/10 bg-zinc-950/80 px-6 py-14 text-center">
-        <p className="text-lg font-semibold text-white">{storeName}</p>
-        <p className="mt-2 text-sm text-zinc-400">¿Dudas o querés hacer un pedido? Escribinos.</p>
-        <a
-          href={whatsappLink()}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-6 inline-block rounded-full bg-[#25D366] px-8 py-3 font-semibold text-black transition hover:scale-105"
-        >
-          Hablar por WhatsApp
-        </a>
-      </footer>
+      <Footer storeName={storeName} logoUrl={logoUrl} tagline={tagline} />
     </>
   );
 }
@@ -55,12 +53,11 @@ export default function Home() {
         <SceneBackground />
         <div className="relative z-10">
           <AgeGate />
-          <Suspense
-            fallback={<div className="grid min-h-dvh place-items-center text-zinc-400">Cargando...</div>}
-          >
+          <Suspense fallback={<PageSkeleton />}>
             <Content />
           </Suspense>
         </div>
+        <ScrollTop />
       </main>
     </ShopShell>
   );
