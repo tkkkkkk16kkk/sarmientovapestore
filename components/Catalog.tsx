@@ -6,7 +6,7 @@ const norm = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 const select =
-  "rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-sm text-white outline-none focus:border-fuchsia-500";
+  "w-full rounded-xl border border-white/10 bg-zinc-900 px-3 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500";
 
 export default function Catalog({ products }: { products: Product[] }) {
   const [query, setQuery] = useState("");
@@ -57,32 +57,46 @@ export default function Catalog({ products }: { products: Product[] }) {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Buscar productos..."
+          placeholder="Buscar por sabor, marca o puffs..."
           className="w-full rounded-2xl border border-white/10 bg-zinc-900/90 py-3 pl-11 pr-4 text-white outline-none focus:border-fuchsia-500"
         />
       </div>
 
-      {/* Categorías */}
-      {categories.length > 1 && (
-        <div className="mt-4 flex gap-2 overflow-x-auto pb-2">
-          {categories.map((c) => (
+      {/* Categorías + píldora Solo con stock */}
+      <div className="mt-3.5 flex gap-2 overflow-x-auto pb-1">
+        <button
+          type="button"
+          onClick={() => setOnlyStock((v) => !v)}
+          className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition sm:text-sm ${
+            onlyStock
+              ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
+              : "border-white/10 bg-zinc-900/70 text-zinc-300 hover:border-white/25"
+          }`}
+        >
+          {onlyStock ? "✓ Con stock" : "Solo con stock"}
+        </button>
+
+        {categories.length > 1 &&
+          categories.map((c) => (
             <button
+              type="button"
               key={c}
               onClick={() => setCategory(c)}
-              className={`shrink-0 rounded-full border px-4 py-2 text-sm transition ${
-                category === c ? "border-fuchsia-500 bg-fuchsia-500/10" : "border-white/10 text-zinc-300"
+              className={`shrink-0 rounded-full border px-4 py-1.5 text-xs font-medium transition sm:text-sm ${
+                category === c
+                  ? "border-fuchsia-500 bg-fuchsia-500/15 text-white"
+                  : "border-white/10 bg-zinc-900/70 text-zinc-300 hover:border-white/25"
               }`}
             >
               {c}
             </button>
           ))}
-        </div>
-      )}
+      </div>
 
-      {/* Filtros */}
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+      {/* Selects compactos lado a lado en móvil */}
+      <div className={`mt-3 grid gap-2.5 ${brands.length > 2 ? "grid-cols-2" : "grid-cols-1"} sm:flex sm:flex-wrap sm:items-center`}>
         {brands.length > 2 && (
-          <select className={select} value={brand} onChange={(e) => setBrand(e.target.value)}>
+          <select className={`${select} sm:w-auto`} value={brand} onChange={(e) => setBrand(e.target.value)}>
             {brands.map((b) => (
               <option key={b} value={b}>
                 {b === "Todas" ? "Todas las marcas" : b}
@@ -90,36 +104,34 @@ export default function Catalog({ products }: { products: Product[] }) {
             ))}
           </select>
         )}
-        <select className={select} value={sort} onChange={(e) => setSort(e.target.value)}>
+        <select className={`${select} sm:w-auto`} value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="nuevos">Más nuevos</option>
           <option value="menor">Precio: menor a mayor</option>
           <option value="mayor">Precio: mayor a menor</option>
           <option value="az">Nombre A-Z</option>
         </select>
-        <label className="flex items-center gap-2 text-sm text-zinc-300">
-          <input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} />
-          Solo con stock
-        </label>
+      </div>
+
+      <div className="mb-5 mt-3.5 flex items-center justify-between text-xs text-zinc-400 sm:text-sm">
+        <span>
+          {filtered.length} {filtered.length === 1 ? "producto" : "productos"}
+        </span>
         {hasFilters && (
-          <button onClick={clear} className="text-sm text-fuchsia-400 underline">
+          <button type="button" onClick={clear} className="font-medium text-fuchsia-400 underline">
             Limpiar filtros
           </button>
         )}
       </div>
 
-      <p className="mb-6 mt-4 text-sm text-zinc-500">
-        {filtered.length} {filtered.length === 1 ? "producto" : "productos"}
-      </p>
-
       {filtered.length === 0 ? (
         <div className="py-16 text-center text-zinc-400">
           <p className="text-lg">No encontramos productos con esos filtros.</p>
-          <button onClick={clear} className="mt-3 text-fuchsia-400 underline">
+          <button type="button" onClick={clear} className="mt-3 text-fuchsia-400 underline">
             Ver todos
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3.5 sm:gap-6 lg:grid-cols-3">
           {filtered.map((p, i) => (
             <ProductCard key={p.id} product={p} index={i} />
           ))}

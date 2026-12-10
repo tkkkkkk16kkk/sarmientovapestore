@@ -29,7 +29,7 @@ async function Content() {
 
       <section
         id="productos"
-        className="bg-gradient-to-b from-transparent via-zinc-950/50 to-zinc-950/80 px-4 py-24 sm:px-6"
+        className="bg-gradient-to-b from-transparent via-zinc-950/85 to-zinc-950/95 px-4 py-24 sm:px-6"
       >
         <div className="mx-auto max-w-6xl">
           <div className="mb-12 text-center">

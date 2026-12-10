@@ -18,11 +18,19 @@ export type Product = {
   created_at?: string | null;
 };
 
+function getPuffsBadge(name: string): string | null {
+  const match = name.match(/\b(\d{1,3}k|\d{4,5})\b/i);
+  if (!match) return null;
+  return `${match[1].toUpperCase()} PUFFS`;
+}
+
 export default function ProductCard({ product: p, index = 0 }: { product: Product; index?: number }) {
   const { add, buyNow } = useCart();
   const soldOut = p.stock <= 0;
   const lowStock = !soldOut && p.stock <= 5;
+  const extraCount = p.extra_images?.length ?? 0;
   const second = p.extra_images?.[0];
+  const puffs = getPuffsBadge(p.name);
 
   const [isNew, setIsNew] = useState(false);
   const [added, setAdded] = useState(false);
@@ -86,21 +94,40 @@ export default function ProductCard({ product: p, index = 0 }: { product: Produc
             />
           )}
 
-          <div className="absolute left-3 top-3 z-20 flex flex-col items-start gap-2">
+          {/* Badges izquierda: estado */}
+          <div className="absolute left-2.5 top-2.5 z-20 flex flex-col items-start gap-1.5">
             {isNew && !soldOut && (
-              <span className="rounded-full bg-fuchsia-600 px-3 py-1 text-[11px] font-bold uppercase tracking-wide">
+              <span className="rounded-full bg-fuchsia-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide sm:px-3 sm:py-1 sm:text-[11px]">
                 Nuevo
               </span>
             )}
             {lowStock && (
-              <span className="rounded-full bg-amber-500 px-3 py-1 text-[11px] font-bold text-black">
+              <span className="rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-bold text-black sm:px-3 sm:py-1 sm:text-[11px]">
                 ¡Últimas {p.stock}!
               </span>
             )}
             {soldOut && (
-              <span className="rounded-full bg-black/70 px-3 py-1 text-[11px] font-semibold">Agotado</span>
+              <span className="rounded-full bg-black/75 px-2.5 py-0.5 text-[10px] font-semibold sm:px-3 sm:py-1 sm:text-[11px]">
+                Agotado
+              </span>
             )}
           </div>
+
+          {/* Badges derecha: puffs y galería */}
+          {(puffs || extraCount > 0) && (
+            <div className="absolute right-2.5 top-2.5 z-20 flex flex-col items-end gap-1.5">
+              {puffs && (
+                <span className="rounded-full border border-white/15 bg-black/70 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-zinc-100 backdrop-blur-sm">
+                  {puffs}
+                </span>
+              )}
+              {extraCount > 0 && (
+                <span className="rounded-full border border-white/15 bg-black/70 px-2 py-0.5 text-[10px] font-medium text-zinc-300 backdrop-blur-sm">
+                  +{extraCount} 📷
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="p-4 pb-2">
