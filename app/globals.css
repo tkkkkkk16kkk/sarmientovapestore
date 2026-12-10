@@ -47,3 +47,16 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #d946ef;
 }
+.card-reveal {
+  opacity: 0.99;
+  transform: translate3d(0, 26px, 0) scale(0.98);
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease-out;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.card-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}

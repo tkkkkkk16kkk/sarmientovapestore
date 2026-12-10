@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { useCart } from "./CartProvider";
@@ -18,8 +18,9 @@ export type Product = {
   created_at?: string | null;
 };
 
-export default function ProductCard({ product: p }: { product: Product; index?: number }) {
+export default function ProductCard({ product: p, index = 0 }: { product: Product; index?: number }) {
   const { add } = useCart();
+  const cardRef = useRef<HTMLDivElement>(null);
   const soldOut = p.stock <= 0;
   const lowStock = !soldOut && p.stock <= 5;
   const second = p.extra_images?.[0];
@@ -31,8 +32,30 @@ export default function ProductCard({ product: p }: { product: Product; index?: 
     setIsNew(Date.now() - new Date(p.created_at).getTime() < 14 * 24 * 3600 * 1000);
   }, [p.created_at]);
 
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          el.classList.add("is-visible");
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.05, rootMargin: "0px 0px 30px 0px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div className="group relative flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-zinc-900 transition duration-300 hover:border-fuchsia-500/50 hover:shadow-[0_0_45px_-12px_rgba(217,70,239,0.55)]">
+    <div
+      ref={cardRef}
+      style={{ transitionDelay: `${(index % 2) * 75}ms` }}
+      className="card-reveal group relative flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-zinc-900 hover:border-fuchsia-500/50 hover:shadow-[0_0_45px_-12px_rgba(217,70,239,0.55)]"
+    >
       <Link href={`/producto/${p.id}`} className="block flex-1">
         <div className="relative aspect-square overflow-hidden bg-zinc-950">
           {p.image_url ? (
@@ -40,7 +63,6 @@ export default function ProductCard({ product: p }: { product: Product; index?: 
             <img
               src={p.image_url}
               alt={p.name}
-              decoding="async"
               className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
             />
           ) : (
@@ -52,7 +74,6 @@ export default function ProductCard({ product: p }: { product: Product; index?: 
               src={second}
               alt=""
               loading="lazy"
-              decoding="async"
               className="absolute inset-0 hidden h-full w-full object-cover opacity-0 transition duration-500 group-hover:opacity-100 md:block"
             />
           )}
