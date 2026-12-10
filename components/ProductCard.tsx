@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { useCart } from "./CartProvider";
@@ -20,7 +20,6 @@ export type Product = {
 
 export default function ProductCard({ product: p, index = 0 }: { product: Product; index?: number }) {
   const { add } = useCart();
-  const cardRef = useRef<HTMLDivElement>(null);
   const soldOut = p.stock <= 0;
   const lowStock = !soldOut && p.stock <= 5;
   const second = p.extra_images?.[0];
@@ -32,32 +31,30 @@ export default function ProductCard({ product: p, index = 0 }: { product: Produc
     setIsNew(Date.now() - new Date(p.created_at).getTime() < 14 * 24 * 3600 * 1000);
   }, [p.created_at]);
 
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          el.classList.add("is-visible");
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.05, rootMargin: "0px 0px 30px 0px" }
-    );
-
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
   return (
-    <div
-      ref={cardRef}
-      style={{ transitionDelay: `${(index % 2) * 75}ms` }}
-      className="card-reveal group relative flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-zinc-900 hover:border-fuchsia-500/50 hover:shadow-[0_0_45px_-12px_rgba(217,70,239,0.55)]"
+    <motion.div
+      style={{ willChange: "transform, opacity, filter", backfaceVisibility: "hidden" }}
+      className="group relative flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-zinc-900/80 transition-colors duration-300 hover:border-fuchsia-500/50 hover:shadow-[0_0_45px_-12px_rgba(217,70,239,0.55)]"
+      initial={{ opacity: 0, filter: "blur(6px)", y: 36, scale: 0.96 }}
+      whileInView={{ opacity: 1, filter: "blur(0px)", y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.05 }}
+      transition={{
+        duration: 0.85,
+        delay: (index % 2) * 0.08,
+        ease: [0.22, 1, 0.36, 1],
+      }}
     >
+      {/* Nube de humo que se disipa al enfocar */}
+      <motion.div
+        className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(circle,rgba(255,255,255,0.42)_0%,rgba(217,70,239,0.12)_45%,transparent_75%)]"
+        initial={{ opacity: 1, scale: 1.2 }}
+        whileInView={{ opacity: 0, scale: 1 }}
+        viewport={{ once: true, amount: 0.05 }}
+        transition={{ duration: 1.3, delay: 0.1, ease: "easeOut" }}
+      />
+
       <Link href={`/producto/${p.id}`} className="block flex-1">
-        <div className="relative aspect-square overflow-hidden bg-zinc-950">
+        <div className="relative aspect-square overflow-hidden bg-gradient-to-br from-zinc-900 via-zinc-950 to-black">
           {p.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -119,6 +116,6 @@ export default function ProductCard({ product: p, index = 0 }: { product: Produc
           </motion.button>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }
