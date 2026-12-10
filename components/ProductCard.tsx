@@ -18,7 +18,7 @@ export type Product = {
   created_at?: string | null;
 };
 
-export default function ProductCard({ product: p, index = 0 }: { product: Product; index?: number }) {
+export default function ProductCard({ product: p }: { product: Product; index?: number }) {
   const { add } = useCart();
   const soldOut = p.stock <= 0;
   const lowStock = !soldOut && p.stock <= 5;
@@ -32,30 +32,14 @@ export default function ProductCard({ product: p, index = 0 }: { product: Produc
   }, [p.created_at]);
 
   return (
-    <motion.div
-      className="group relative flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-zinc-900/70 transition duration-300 hover:border-fuchsia-500/50 hover:shadow-[0_0_45px_-12px_rgba(217,70,239,0.55)]"
-      initial={{ opacity: 0, y: 20 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.1 }}
-      transition={{ duration: 0.4, delay: (index % 2) * 0.08, ease: "easeOut" }}
-    >
-      {/* Nube de humo que se disipa (oculta por CSS en celular desde el primer frame) */}
-      <motion.div
-        className="pointer-events-none absolute inset-0 z-10 hidden bg-[radial-gradient(circle,rgba(255,255,255,0.45),transparent_70%)] blur-xl md:block"
-        initial={{ opacity: 1 }}
-        whileInView={{ opacity: 0 }}
-        viewport={{ once: true, amount: 0.15 }}
-        transition={{ duration: 1.5, delay: 0.15 }}
-      />
-
+    <div className="group relative flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-zinc-900 transition duration-300 hover:border-fuchsia-500/50 hover:shadow-[0_0_45px_-12px_rgba(217,70,239,0.55)]">
       <Link href={`/producto/${p.id}`} className="block flex-1">
-        <div className="relative aspect-square overflow-hidden bg-gradient-to-br from-zinc-900 via-zinc-950 to-black">
+        <div className="relative aspect-square overflow-hidden bg-zinc-950">
           {p.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={p.image_url}
               alt={p.name}
-              loading="lazy"
               decoding="async"
               className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
             />
@@ -114,6 +98,6 @@ export default function ProductCard({ product: p, index = 0 }: { product: Produc
           </motion.button>
         )}
       </div>
-    </motion.div>
+    </div>
   );
 }
