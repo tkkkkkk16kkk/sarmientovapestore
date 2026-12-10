@@ -17,7 +17,8 @@ type Ctx = {
   isOpen: boolean;
   open: () => void;
   close: () => void;
-  add: (p: Omit<CartItem, "qty">) => void;
+  add: (p: Omit<CartItem, "qty">, qty?: number) => void;
+  buyNow: (p: Omit<CartItem, "qty">, qty?: number) => void;
   setQty: (id: string, qty: number) => void;
   remove: (id: string) => void;
   clear: () => void;
@@ -51,15 +52,27 @@ export default function CartProvider({ children }: { children: React.ReactNode }
     } catch {}
   }, [items, loaded]);
 
-  const add = useCallback((p: Omit<CartItem, "qty">) => {
+  const add = useCallback((p: Omit<CartItem, "qty">, qty = 1) => {
     setItems((prev) => {
       const found = prev.find((i) => i.id === p.id);
       if (found) {
         return prev.map((i) =>
-          i.id === p.id ? { ...i, qty: Math.min(i.qty + 1, p.stock || 99) } : i
+          i.id === p.id ? { ...i, qty: Math.min(i.qty + qty, p.stock || 99) } : i
         );
       }
-      return [...prev, { ...p, qty: 1 }];
+      return [...prev, { ...p, qty: Math.min(qty, p.stock || 99) }];
+    });
+  }, []);
+
+  const buyNow = useCallback((p: Omit<CartItem, "qty">, qty = 1) => {
+    setItems((prev) => {
+      const found = prev.find((i) => i.id === p.id);
+      if (found) {
+        return prev.map((i) =>
+          i.id === p.id ? { ...i, qty: Math.min(Math.max(i.qty, qty), p.stock || 99) } : i
+        );
+      }
+      return [...prev, { ...p, qty: Math.min(qty, p.stock || 99) }];
     });
     setIsOpen(true);
   }, []);
@@ -80,7 +93,19 @@ export default function CartProvider({ children }: { children: React.ReactNode }
 
   return (
     <CartContext.Provider
-      value={{ items, count, total, isOpen, open: () => setIsOpen(true), close: () => setIsOpen(false), add, setQty, remove, clear }}
+      value={{
+        items,
+        count,
+        total,
+        isOpen,
+        open: () => setIsOpen(true),
+        close: () => setIsOpen(false),
+        add,
+        buyNow,
+        setQty,
+        remove,
+        clear,
+      }}
     >
       {children}
     </CartContext.Provider>

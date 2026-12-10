@@ -3,20 +3,29 @@ import { createClient } from "@supabase/supabase-js";
 
 type InItem = { id: string; qty: number };
 
+const SHIPPING_COST = 1000;
+
 export async function POST(req: Request) {
-  const { name, phone, email, address, method, items } = (await req.json()) as {
+  const { name, phone, delivery, address, method, items } = (await req.json()) as {
     name: string;
     phone: string;
-    email: string;
-    address: string;
+    delivery?: "retiro" | "envio";
+    address?: string;
     method: string;
     items: InItem[];
   };
 
+  const isDelivery = delivery === "envio";
+  const finalAddress = isDelivery ? (address ?? "").trim() : "Retiro en el local";
+
   if (
-    !name || !phone || !email || !address ||
+    !name?.trim() ||
+    !phone?.trim() ||
+    (isDelivery && !finalAddress) ||
     !["mercadopago", "efectivo"].includes(method) ||
-    !Array.isArray(items) || items.length === 0 || items.length > 30
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length > 30
   ) {
     return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
   }
@@ -72,15 +81,21 @@ export async function POST(req: Request) {
     lines.push({ id: p.id, name: p.name, price: Number(p.price), qty });
     total += Number(p.price) * qty;
   }
+
+  if (isDelivery) {
+    lines.push({ id: "envio", name: "Envío a domicilio", price: SHIPPING_COST, qty: 1 });
+    total += SHIPPING_COST;
+  }
+
   total = Math.round(total * 100) / 100;
 
   const id = crypto.randomUUID();
   const { error } = await admin.from("orders").insert({
     id,
-    customer_name: name,
-    phone,
-    email,
-    address,
+    customer_name: name.trim(),
+    phone: phone.trim(),
+    email: "",
+    address: finalAddress,
     items: lines,
     total,
     payment_method: method,
@@ -111,7 +126,7 @@ export async function POST(req: Request) {
         unit_price: l.price,
         currency_id: "ARS",
       })),
-      payer: { name, email },
+      payer: { name: name.trim() },
       external_reference: id,
       back_urls: {
         success: `${site}/gracias?estado=ok`,

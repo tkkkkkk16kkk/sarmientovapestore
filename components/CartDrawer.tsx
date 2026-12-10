@@ -6,7 +6,18 @@ import { whatsappLink } from "@/lib/config";
 
 type Step = "cart" | "form" | "done-cash";
 type Method = "mercadopago" | "efectivo";
-type LastOrder = { id: string; name: string; phone: string; address: string; total: number; lines: string };
+type Delivery = "retiro" | "envio";
+type LastOrder = {
+  id: string;
+  name: string;
+  phone: string;
+  delivery: Delivery;
+  address: string;
+  total: number;
+  lines: string;
+};
+
+const SHIPPING_COST = 1000;
 
 const input =
   "w-full rounded-xl border border-white/15 bg-zinc-900 px-4 py-3 text-base text-white placeholder:text-zinc-400 outline-none focus:border-fuchsia-500";
@@ -23,10 +34,14 @@ export default function CartDrawer() {
   const { items, total, isOpen, close, setQty, remove, clear } = useCart();
   const [step, setStep] = useState<Step>("cart");
   const [method, setMethod] = useState<Method>("mercadopago");
-  const [form, setForm] = useState({ name: "", phone: "", email: "", address: "" });
+  const [delivery, setDelivery] = useState<Delivery>("retiro");
+  const [form, setForm] = useState({ name: "", phone: "", address: "" });
   const [last, setLast] = useState<LastOrder | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+
+  const shipping = delivery === "envio" ? SHIPPING_COST : 0;
+  const finalTotal = total + shipping;
 
   function closeAll() {
     close();
@@ -42,7 +57,10 @@ export default function CartDrawer() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
+          name: form.name,
+          phone: form.phone,
+          delivery,
+          address: delivery === "envio" ? form.address : "Retiro en el local",
           method,
           items: items.map((i) => ({ id: i.id, qty: i.qty })),
         }),
@@ -62,7 +80,15 @@ export default function CartDrawer() {
       const lines = (data.lines as { name: string; price: number; qty: number }[])
         .map((l) => `• ${l.qty} x ${l.name} ($${(l.qty * l.price).toFixed(2)})`)
         .join("\n");
-      setLast({ id: data.orderId, name: form.name, phone: form.phone, address: form.address, total: data.total, lines });
+      setLast({
+        id: data.orderId,
+        name: form.name,
+        phone: form.phone,
+        delivery,
+        address: form.address,
+        total: data.total,
+        lines,
+      });
       clear();
       setStep("done-cash");
     } catch {
@@ -73,7 +99,8 @@ export default function CartDrawer() {
 
   const cashMessage = last
     ? `Hola! Hice un pedido y voy a pagar en efectivo.\n\n` +
-      `Nombre: ${last.name}\nTeléfono: ${last.phone}\nDirección: ${last.address}\n\n` +
+      `Nombre: ${last.name}\nTeléfono: ${last.phone}\n` +
+      `Entrega: ${last.delivery === "envio" ? `Envío a domicilio (${last.address})` : "Retiro en el local"}\n\n` +
       `Pedido:\n${last.lines}\n\nTotal: $${last.total.toFixed(2)}\nN° de pedido: ${last.id.slice(0, 8)}`
     : "";
 
@@ -199,22 +226,48 @@ export default function CartDrawer() {
                     value={form.phone}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   />
-                  <input
-                    className={input}
-                    type="email"
-                    placeholder="Email"
-                    required
-                    value={form.email}
-                    onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  />
-                  <textarea
-                    className={input}
-                    rows={3}
-                    placeholder="Dirección de entrega"
-                    required
-                    value={form.address}
-                    onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  />
+
+                  <p className="pt-1 text-sm font-medium text-zinc-300">Entrega</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setDelivery("retiro")}
+                      className={`rounded-xl border px-3 py-3 text-left text-sm font-semibold text-white transition ${
+                        delivery === "retiro"
+                          ? "border-fuchsia-500 bg-fuchsia-500/15"
+                          : "border-white/15 bg-zinc-900 hover:border-white/30"
+                      }`}
+                    >
+                      <span className="block">🏪 Retiro</span>
+                      <span className="mt-0.5 block text-xs font-normal text-emerald-400">Gratis</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDelivery("envio")}
+                      className={`rounded-xl border px-3 py-3 text-left text-sm font-semibold text-white transition ${
+                        delivery === "envio"
+                          ? "border-fuchsia-500 bg-fuchsia-500/15"
+                          : "border-white/15 bg-zinc-900 hover:border-white/30"
+                      }`}
+                    >
+                      <span className="block">🛵 Envío</span>
+                      <span className="mt-0.5 block text-xs font-normal text-fuchsia-400">
+                        +${SHIPPING_COST}
+                      </span>
+                    </button>
+                  </div>
+
+                  {delivery === "envio" && (
+                    <textarea
+                      className={input}
+                      rows={3}
+                      placeholder="Dirección de entrega (calle, número, referencias)"
+                      required
+                      value={form.address}
+                      onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    />
+                  )}
 
                   <p className="pt-1 text-sm font-medium text-zinc-300">Forma de pago</p>
                   <div className="grid grid-cols-2 gap-3">
@@ -240,10 +293,23 @@ export default function CartDrawer() {
                   </p>
                   {error && <p className="text-sm font-medium text-red-400">{error}</p>}
                 </div>
+
                 <div className="shrink-0 space-y-3 border-t border-white/15 bg-zinc-950 p-5">
+                  {delivery === "envio" && (
+                    <div className="space-y-1 border-b border-white/10 pb-2 text-xs text-zinc-400">
+                      <div className="flex justify-between">
+                        <span>Productos</span>
+                        <span>${total.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-fuchsia-400">
+                        <span>Envío a domicilio</span>
+                        <span>+${SHIPPING_COST.toFixed(2)}</span>
+                      </div>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-lg font-bold text-white">
                     <span>Total</span>
-                    <span>${total.toFixed(2)}</span>
+                    <span>${finalTotal.toFixed(2)}</span>
                   </div>
                   <button type="submit" disabled={sending} className={mainBtn}>
                     {sending ? "Procesando..." : method === "mercadopago" ? "Ir a pagar" : "Confirmar pedido"}

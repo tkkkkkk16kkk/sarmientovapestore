@@ -8,16 +8,21 @@ import { whatsappLink } from "@/lib/config";
 import type { Product } from "./ProductCard";
 
 export default function ProductDetail({ product: p }: { product: Product }) {
-  const { add } = useCart();
+  const { add, buyNow } = useCart();
   const images = [p.image_url, ...(p.extra_images ?? [])].filter(Boolean) as string[];
   const [current, setCurrent] = useState(0);
   const [qty, setQty] = useState(1);
+  const [added, setAdded] = useState(false);
   const soldOut = p.stock <= 0;
 
   function addToCart() {
-    for (let i = 0; i < qty; i++) {
-      add({ id: p.id, name: p.name, price: p.price, image_url: p.image_url, stock: p.stock });
-    }
+    add({ id: p.id, name: p.name, price: p.price, image_url: p.image_url, stock: p.stock }, qty);
+    setAdded(true);
+    setTimeout(() => setAdded(false), 1200);
+  }
+
+  function handleBuyNow() {
+    buyNow({ id: p.id, name: p.name, price: p.price, image_url: p.image_url, stock: p.stock }, qty);
   }
 
   return (
@@ -85,18 +90,32 @@ export default function ProductDetail({ product: p }: { product: Product }) {
           )}
 
           {!soldOut && (
-            <div className="mt-8 flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-4 rounded-xl border border-white/10 px-3 py-2">
-                <button onClick={() => setQty(Math.max(1, qty - 1))} className="h-8 w-8 text-xl">−</button>
-                <span className="w-6 text-center font-semibold">{qty}</span>
-                <button onClick={() => setQty(Math.min(p.stock, qty + 1))} className="h-8 w-8 text-xl">+</button>
+            <div className="mt-8 space-y-3">
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-4 rounded-xl border border-white/10 px-3 py-2">
+                  <button onClick={() => setQty(Math.max(1, qty - 1))} className="h-8 w-8 text-xl">−</button>
+                  <span className="w-6 text-center font-semibold">{qty}</span>
+                  <button onClick={() => setQty(Math.min(p.stock, qty + 1))} className="h-8 w-8 text-xl">+</button>
+                </div>
+                <motion.button
+                  whileTap={{ scale: 0.96 }}
+                  onClick={handleBuyNow}
+                  className="flex-1 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-500 px-6 py-3.5 font-bold uppercase tracking-wide text-white transition hover:brightness-110"
+                >
+                  Comprar ahora
+                </motion.button>
               </div>
+
               <motion.button
-                whileTap={{ scale: 0.96 }}
+                whileTap={{ scale: 0.98 }}
                 onClick={addToCart}
-                className="flex-1 rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-500 px-6 py-3 font-semibold"
+                className={`w-full rounded-xl border px-6 py-3 font-semibold transition ${
+                  added
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                    : "border-white/15 bg-white/5 text-zinc-200 hover:border-fuchsia-500/50 hover:bg-white/10"
+                }`}
               >
-                Agregar al carrito
+                {added ? "✓ Agregado al carrito" : "+ Agregar al carrito"}
               </motion.button>
             </div>
           )}
