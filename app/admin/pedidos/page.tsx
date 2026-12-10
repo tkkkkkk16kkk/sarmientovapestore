@@ -47,6 +47,7 @@ export default function PedidosPage() {
   const [products, setProducts] = useState<ProductOption[]>([]);
   const [filter, setFilter] = useState<Filter>("pendientes");
   const [period, setPeriod] = useState<Period>("mes");
+  const [bounds, setBounds] = useState<{ today: number; week: number; month: number } | null>(null);
 
   // Modal venta manual
   const [showManual, setShowManual] = useState(false);
@@ -58,6 +59,14 @@ export default function PedidosPage() {
   const [savingManual, setSavingManual] = useState(false);
 
   const load = useCallback(async () => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    setBounds({
+      today: startOfToday,
+      week: startOfToday - 6 * 24 * 3600 * 1000,
+      month: new Date(now.getFullYear(), now.getMonth(), 1).getTime(),
+    });
+
     const [{ data: ord }, { data: prods }] = await Promise.all([
       supabase
         .from("orders")
@@ -84,7 +93,6 @@ export default function PedidosPage() {
     return () => clearInterval(timer);
   }, [load]);
 
-  // Mapa de costos actuales de respaldo para pedidos viejos sin cost_price guardado
   const currentCostMap = useMemo(() => {
     const m = new Map<string, number>();
     for (const p of products) {
@@ -94,41 +102,39 @@ export default function PedidosPage() {
     return m;
   }, [products]);
 
-  function getOrderFinancials(o: Order) {
-    let productRevenue = 0;
-    let productCost = 0;
-    let shipping = 0;
+  const getOrderFinancials = useCallback(
+    (o: Order) => {
+      let productRevenue = 0;
+      let productCost = 0;
+      let shipping = 0;
 
-    for (const it of o.items ?? []) {
-      const lineTotal = Number(it.price || 0) * Number(it.qty || 1);
-      if (it.id === "envio" || it.name.toLowerCase().includes("envío")) {
-        shipping += lineTotal;
-        continue;
+      for (const it of o.items ?? []) {
+        const lineTotal = Number(it.price || 0) * Number(it.qty || 1);
+        if (it.id === "envio" || it.name.toLowerCase().includes("envío")) {
+          shipping += lineTotal;
+          continue;
+        }
+        productRevenue += lineTotal;
+        const unitCost =
+          it.cost_price !== undefined && it.cost_price !== null
+            ? Number(it.cost_price)
+            : (it.id ? currentCostMap.get(it.id) : undefined) ??
+              currentCostMap.get(it.name.toLowerCase()) ??
+              0;
+        productCost += unitCost * Number(it.qty || 1);
       }
-      productRevenue += lineTotal;
-      const unitCost =
-        it.cost_price !== undefined && it.cost_price !== null
-          ? Number(it.cost_price)
-          : (it.id ? currentCostMap.get(it.id) : undefined) ??
-            currentCostMap.get(it.name.toLowerCase()) ??
-            0;
-      productCost += unitCost * Number(it.qty || 1);
-    }
 
-    return {
-      productRevenue,
-      productCost,
-      profit: productRevenue - productCost,
-      shipping,
-    };
-  }
+      return {
+        productRevenue,
+        productCost,
+        profit: productRevenue - productCost,
+        shipping,
+      };
+    },
+    [currentCostMap]
+  );
 
   const stats = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const startOfWeek = startOfToday - 6 * 24 * 3600 * 1000;
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-
     let revenue = 0;
     let cost = 0;
     let profit = 0;
@@ -138,9 +144,11 @@ export default function PedidosPage() {
 
     for (const o of orders) {
       const t = new Date(o.created_at).getTime();
-      if (period === "hoy" && t < startOfToday) continue;
-      if (period === "semana" && t < startOfWeek) continue;
-      if (period === "mes" && t < startOfMonth) continue;
+      if (bounds) {
+        if (period === "hoy" && t < bounds.today) continue;
+        if (period === "semana" && t < bounds.week) continue;
+        if (period === "mes" && t < bounds.month) continue;
+      }
 
       const f = getOrderFinancials(o);
       revenue += f.productRevenue;
@@ -156,12 +164,10 @@ export default function PedidosPage() {
     }
 
     return { revenue, cost, profit, shipping, units, count };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders, period, currentCostMap]);
+  }, [orders, period, bounds, getOrderFinancials]);
 
   async function markDelivered(o: Order) {
     await supabase.from("orders").update({ delivered_at: new Date().toISOString() }).eq("id", o.id);
-    // Si era un pedido web en efectivo (no manual), descontamos stock al entregar
     if (o.payment_method === "efectivo" && o.address !== "Venta manual") {
       for (const it of o.items ?? []) {
         if (!it.id || it.id === "envio") continue;
