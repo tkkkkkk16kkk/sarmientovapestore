@@ -4,7 +4,7 @@ import { BENEFITS } from "@/lib/config";
 
 export default function Benefits() {
   return (
-    <section className="border-y border-white/10 bg-zinc-950/70 px-4 py-8 backdrop-blur sm:px-6">
+    <section className="border-y border-white/10 bg-zinc-950/70 px-4 py-8 sm:px-6">
       <div className="mx-auto grid max-w-6xl grid-cols-2 gap-6 lg:grid-cols-4">
         {BENEFITS.map((b, i) => (
           <motion.div

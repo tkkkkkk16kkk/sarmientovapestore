@@ -13,7 +13,9 @@ const ACCENT_1_B = "#8b5cf6";
 const ACCENT_2_A = "#a78bfa";
 const ACCENT_2_B = "#22d3ee";
 
-const PUFFS = 80;
+// Modo liviano en celulares
+const LITE = typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches;
+const PUFFS = LITE ? 30 : 80;
 
 type Progress = { current: number };
 type Pointer = { current: { x: number; y: number } };
@@ -240,7 +242,7 @@ function Vape({ progress, logoUrl }: { progress: Progress; logoUrl: string | nul
   return (
     <group ref={body}>
       {/* cuerpo */}
-      <RoundedBox args={[1.25, 3.1, 0.7]} radius={0.3} smoothness={8}>
+      <RoundedBox args={[1.25, 3.1, 0.7]} radius={0.3} smoothness={LITE ? 4 : 8}>
         <meshPhysicalMaterial
           map={bodyTex}
           roughness={0.25}
@@ -254,7 +256,7 @@ function Vape({ progress, logoUrl }: { progress: Progress; logoUrl: string | nul
       <LogoPlane url={logoUrl} />
 
       {/* vidrio frontal */}
-      <RoundedBox args={[0.95, 1.5, 0.05]} radius={0.1} smoothness={6} position={[0, -0.2, 0.36]}>
+      <RoundedBox args={[0.95, 1.5, 0.05]} radius={0.1} smoothness={LITE ? 3 : 6} position={[0, -0.2, 0.36]}>
         <meshPhysicalMaterial color="#05060d" roughness={0.08} metalness={0.9} clearcoat={1} />
       </RoundedBox>
 
@@ -308,15 +310,15 @@ function Vape({ progress, logoUrl }: { progress: Progress; logoUrl: string | nul
       {/* cuello + boquilla + aro luminoso */}
       <group position={[0, 1.55, 0]} scale={[1, 1, 0.75]}>
         <mesh position={[0, 0.07, 0]}>
-          <cylinderGeometry args={[0.42, 0.46, 0.16, 48]} />
+          <cylinderGeometry args={[0.42, 0.46, 0.16, LITE ? 24 : 48]} />
           <meshStandardMaterial color="#c9ccd6" metalness={1} roughness={0.25} />
         </mesh>
         <mesh position={[0, 0.16, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.4, 0.025, 12, 48]} />
+          <torusGeometry args={[0.4, 0.025, 12, LITE ? 24 : 48]} />
           <meshStandardMaterial ref={ring} color={ACCENT_1_A} emissive={ACCENT_1_A} emissiveIntensity={2} />
         </mesh>
         <mesh position={[0, 0.15, 0]}>
-          <latheGeometry args={[mouthpiece, 48]} />
+          <latheGeometry args={[mouthpiece, LITE ? 24 : 48]} />
           <meshPhysicalMaterial color="#e9e5f5" roughness={0.3} metalness={0.2} clearcoat={0.6} />
         </mesh>
       </group>
@@ -380,7 +382,7 @@ function Rig({
       <Smoke progress={progress} />
       {/* halo de luz en el piso */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.8, 0]}>
-        <circleGeometry args={[1.7, 48]} />
+        <circleGeometry args={[1.7, LITE ? 24 : 48]} />
         <meshBasicMaterial
           map={glow}
           color={ACCENT_1_A}
@@ -427,9 +429,15 @@ export default function VapeScene({
   logoUrl: string | null;
 }) {
   return (
-    <Canvas camera={{ position: [0, 0, 9], fov: 45 }} dpr={[1, 1.5]} gl={{ alpha: true }}>
+    <Canvas
+      camera={{ position: [0, 0, 9], fov: 45 }}
+      dpr={LITE ? 1 : [1, 1.5]}
+      gl={{ alpha: true, antialias: !LITE }}
+    >
       <Lights progress={progress} />
-      <Sparkles count={45} scale={[12, 9, 6]} size={3} speed={0.4} opacity={0.7} color="#e9d5ff" />
+      {!LITE && (
+        <Sparkles count={45} scale={[12, 9, 6]} size={3} speed={0.4} opacity={0.7} color="#e9d5ff" />
+      )}
       <Rig progress={progress} pointer={pointer} logoUrl={logoUrl} />
     </Canvas>
   );

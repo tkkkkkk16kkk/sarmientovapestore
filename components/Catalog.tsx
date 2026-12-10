@@ -58,7 +58,7 @@ export default function Catalog({ products }: { products: Product[] }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Buscar productos..."
-          className="w-full rounded-2xl border border-white/10 bg-zinc-900/80 py-3 pl-11 pr-4 text-white outline-none backdrop-blur focus:border-fuchsia-500"
+          className="w-full rounded-2xl border border-white/10 bg-zinc-900/90 py-3 pl-11 pr-4 text-white outline-none focus:border-fuchsia-500"
         />
       </div>
 

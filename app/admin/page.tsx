@@ -15,7 +15,29 @@ type Product = {
   active: boolean;
 };
 
-async function uploadImage(file: File) {
+async function compressImage(file: File, maxSize = 1400, quality = 0.82): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/svg+xml" || file.type === "image/gif") {
+    return file;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height));
+    const w = Math.round(bitmap.width * scale);
+    const h = Math.round(bitmap.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, w, h);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/webp", quality));
+    if (!blob) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" });
+  } catch {
+    return file;
+  }
+}
+
+async function uploadImage(original: File) {
+  const file = await compressImage(original);
   const ext = file.name.split(".").pop();
   const path = `${crypto.randomUUID()}.${ext}`;
   const { error } = await supabase.storage.from("products").upload(path, file);
@@ -25,8 +47,7 @@ async function uploadImage(file: File) {
 
 const input =
   "w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-white outline-none focus:border-fuchsia-500";
-const small =
-  "mt-1 block rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-white";
+const small = "mt-1 block rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-white";
 const button =
   "rounded-xl bg-fuchsia-600 px-5 py-3 font-semibold text-white transition hover:bg-fuchsia-500";
 const card = "rounded-3xl border border-white/10 bg-white/5 p-6";
@@ -162,7 +183,10 @@ export default function AdminPage() {
       const urls: string[] = [];
       for (const f of Array.from(files)) urls.push(await uploadImage(f));
       if (!p.image_url) {
-        await updateProduct(p.id, { image_url: urls[0], extra_images: [...(p.extra_images ?? []), ...urls.slice(1)] });
+        await updateProduct(p.id, {
+          image_url: urls[0],
+          extra_images: [...(p.extra_images ?? []), ...urls.slice(1)],
+        });
       } else {
         await updateProduct(p.id, { extra_images: [...(p.extra_images ?? []), ...urls] });
       }

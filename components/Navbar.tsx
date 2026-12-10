@@ -18,7 +18,7 @@ export default function Navbar({ storeName, logoUrl }: { storeName: string; logo
 
   return (
     <motion.header
-      className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-black/40 backdrop-blur-xl"
+      className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-black/80 md:bg-black/40 md:backdrop-blur-xl"
       initial={{ y: -80, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.6 }}
