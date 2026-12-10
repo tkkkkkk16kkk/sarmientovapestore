@@ -19,17 +19,28 @@ export type Product = {
 };
 
 export default function ProductCard({ product: p, index = 0 }: { product: Product; index?: number }) {
-  const { add } = useCart();
+  const { add, buyNow } = useCart();
   const soldOut = p.stock <= 0;
   const lowStock = !soldOut && p.stock <= 5;
   const second = p.extra_images?.[0];
 
   const [isNew, setIsNew] = useState(false);
+  const [added, setAdded] = useState(false);
 
   useEffect(() => {
     if (!p.created_at) return;
     setIsNew(Date.now() - new Date(p.created_at).getTime() < 14 * 24 * 3600 * 1000);
   }, [p.created_at]);
+
+  function handleAdd() {
+    add({ id: p.id, name: p.name, price: p.price, image_url: p.image_url, stock: p.stock });
+    setAdded(true);
+    setTimeout(() => setAdded(false), 1200);
+  }
+
+  function handleBuyNow() {
+    buyNow({ id: p.id, name: p.name, price: p.price, image_url: p.image_url, stock: p.stock });
+  }
 
   return (
     <motion.div
@@ -96,24 +107,39 @@ export default function ProductCard({ product: p, index = 0 }: { product: Produc
           {(p.brand || p.category) && (
             <p className="text-xs uppercase tracking-wide text-zinc-500">{p.brand ?? p.category}</p>
           )}
-          <h3 className="mt-1 text-base font-semibold leading-tight sm:text-lg">{p.name}</h3>
+          <h3 className="mt-1 line-clamp-2 text-base font-semibold leading-tight sm:text-lg">{p.name}</h3>
         </div>
       </Link>
 
-      <div className="flex flex-col gap-3 p-4 pt-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-auto flex flex-col gap-2.5 p-4 pt-2">
         <span className="text-xl font-bold text-fuchsia-400 sm:text-2xl">{money(p.price)}</span>
+
         {soldOut ? (
-          <span className="text-sm text-zinc-500">Sin stock</span>
+          <span className="py-2 text-sm text-zinc-500">Sin stock</span>
         ) : (
-          <motion.button
-            whileTap={{ scale: 0.92 }}
-            onClick={() =>
-              add({ id: p.id, name: p.name, price: p.price, image_url: p.image_url, stock: p.stock })
-            }
-            className="rounded-full bg-fuchsia-600 px-5 py-2 text-sm font-semibold transition hover:bg-fuchsia-500"
-          >
-            Agregar
-          </motion.button>
+          <div className="flex items-center gap-2">
+            <motion.button
+              whileTap={{ scale: 0.95 }}
+              onClick={handleBuyNow}
+              className="flex-1 rounded-full bg-gradient-to-r from-fuchsia-600 to-cyan-500 px-3 py-2.5 text-center text-xs font-bold uppercase tracking-wide text-white shadow-lg shadow-fuchsia-600/20 transition hover:brightness-110 sm:text-sm"
+            >
+              Comprar
+            </motion.button>
+
+            <motion.button
+              whileTap={{ scale: 0.92 }}
+              onClick={handleAdd}
+              title="Agregar al carrito"
+              aria-label="Agregar al carrito"
+              className={`grid h-10 w-11 shrink-0 place-items-center rounded-full border text-sm font-bold transition ${
+                added
+                  ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-300"
+                  : "border-white/15 bg-white/5 text-white hover:border-fuchsia-500/50 hover:bg-white/10"
+              }`}
+            >
+              {added ? "✓" : "+🛒"}
+            </motion.button>
+          </div>
         )}
       </div>
     </motion.div>
