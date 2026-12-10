@@ -86,7 +86,8 @@ export default function AdminPage() {
     const { data: p } = await supabase
       .from("products")
       .select("*")
-      .order("created_at", { ascending: false });
+      .order("brand", { ascending: true, nullsFirst: false })
+      .order("name", { ascending: true });
     setProducts((p as Product[]) ?? []);
     const { data: s } = await supabase.from("settings").select("*").eq("id", 1).single();
     if (s) {
@@ -340,12 +341,30 @@ export default function AdminPage() {
 
                 <div className="flex flex-wrap items-end gap-3">
                   <label className="text-xs text-zinc-400">
+                    Título
+                    <input
+                      className={`${small} w-64`}
+                      type="text"
+                      defaultValue={p.name}
+                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                      onBlur={(e) => {
+                        const trimmed = e.target.value.trim();
+                        if (trimmed && trimmed !== p.name) {
+                          updateProduct(p.id, { name: trimmed });
+                        } else {
+                          e.target.value = p.name;
+                        }
+                      }}
+                    />
+                  </label>
+                  <label className="text-xs text-zinc-400">
                     Precio venta
                     <input
                       className={`${small} w-28`}
                       type="number"
                       step="0.01"
                       defaultValue={p.price}
+                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                       onBlur={(e) => Number(e.target.value) !== Number(p.price) && updateProduct(p.id, { price: Number(e.target.value) })}
                     />
                   </label>
@@ -356,6 +375,7 @@ export default function AdminPage() {
                       type="number"
                       step="0.01"
                       defaultValue={p.cost_price ?? 0}
+                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                       onBlur={(e) => Number(e.target.value) !== Number(p.cost_price ?? 0) && updateProduct(p.id, { cost_price: Number(e.target.value) })}
                     />
                   </label>
@@ -365,6 +385,7 @@ export default function AdminPage() {
                       className={`${small} w-20`}
                       type="number"
                       defaultValue={p.stock}
+                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                       onBlur={(e) => Number(e.target.value) !== p.stock && updateProduct(p.id, { stock: Number(e.target.value) })}
                     />
                   </label>
@@ -374,6 +395,7 @@ export default function AdminPage() {
                       className={`${small} w-32`}
                       list="lista-categorias"
                       defaultValue={p.category ?? ""}
+                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                       onBlur={(e) => (e.target.value.trim() || null) !== p.category && updateProduct(p.id, { category: e.target.value.trim() || null })}
                     />
                   </label>
@@ -383,6 +405,7 @@ export default function AdminPage() {
                       className={`${small} w-28`}
                       list="lista-marcas"
                       defaultValue={p.brand ?? ""}
+                      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
                       onBlur={(e) => (e.target.value.trim() || null) !== p.brand && updateProduct(p.id, { brand: e.target.value.trim() || null })}
                     />
                   </label>
