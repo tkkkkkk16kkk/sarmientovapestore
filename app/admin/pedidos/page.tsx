@@ -1,6 +1,14 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+
+type OrderItem = {
+  id?: string;
+  name: string;
+  price: number;
+  cost_price?: number;
+  qty: number;
+};
 
 type Order = {
   id: string;
@@ -8,7 +16,7 @@ type Order = {
   phone: string | null;
   email: string | null;
   address: string | null;
-  items: { name: string; price: number; qty: number }[];
+  items: OrderItem[];
   total: number;
   status: string;
   payment_method: string | null;
@@ -16,23 +24,55 @@ type Order = {
   delivered_at: string | null;
 };
 
+type ProductOption = {
+  id: string;
+  name: string;
+  price: number;
+  cost_price: number | null;
+  stock: number;
+};
+
 type Filter = "pendientes" | "mp" | "efectivo" | "entregados";
+type Period = "hoy" | "semana" | "mes" | "todo";
 
 const money = (n: number) =>
-  "$" + Number(n).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  "$" + Number(n || 0).toLocaleString("es-AR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+const inputCls =
+  "w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500";
 
 export default function PedidosPage() {
   const [logged, setLogged] = useState<boolean | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<ProductOption[]>([]);
   const [filter, setFilter] = useState<Filter>("pendientes");
+  const [period, setPeriod] = useState<Period>("mes");
+
+  // Modal venta manual
+  const [showManual, setShowManual] = useState(false);
+  const [selProductId, setSelProductId] = useState("");
+  const [manualQty, setManualQty] = useState(1);
+  const [manualMethod, setManualMethod] = useState<"efectivo" | "mercadopago">("efectivo");
+  const [manualCustomer, setManualCustomer] = useState("");
+  const [manualCustomPrice, setManualCustomPrice] = useState("");
+  const [savingManual, setSavingManual] = useState(false);
 
   const load = useCallback(async () => {
-    const { data } = await supabase
-      .from("orders")
-      .select("*")
-      .in("status", ["pagado", "efectivo"])
-      .order("created_at", { ascending: false });
-    setOrders((data as Order[]) ?? []);
+    const [{ data: ord }, { data: prods }] = await Promise.all([
+      supabase
+        .from("orders")
+        .select("*")
+        .in("status", ["pagado", "efectivo"])
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("products")
+        .select("id,name,price,cost_price,stock")
+        .order("name", { ascending: true }),
+    ]);
+    setOrders((ord as Order[]) ?? []);
+    const list = (prods as ProductOption[]) ?? [];
+    setProducts(list);
+    setSelProductId((prev) => prev || list[0]?.id || "");
   }, []);
 
   useEffect(() => {
@@ -40,13 +80,142 @@ export default function PedidosPage() {
       setLogged(!!data.session);
       if (data.session) load();
     });
-    const timer = setInterval(load, 30000); // se actualiza solo cada 30 s
+    const timer = setInterval(load, 30000);
     return () => clearInterval(timer);
   }, [load]);
 
-  async function markDelivered(id: string) {
-    await supabase.from("orders").update({ delivered_at: new Date().toISOString() }).eq("id", id);
+  // Mapa de costos actuales de respaldo para pedidos viejos sin cost_price guardado
+  const currentCostMap = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of products) {
+      m.set(p.id, Number(p.cost_price || 0));
+      m.set(p.name.toLowerCase(), Number(p.cost_price || 0));
+    }
+    return m;
+  }, [products]);
+
+  function getOrderFinancials(o: Order) {
+    let productRevenue = 0;
+    let productCost = 0;
+    let shipping = 0;
+
+    for (const it of o.items ?? []) {
+      const lineTotal = Number(it.price || 0) * Number(it.qty || 1);
+      if (it.id === "envio" || it.name.toLowerCase().includes("envío")) {
+        shipping += lineTotal;
+        continue;
+      }
+      productRevenue += lineTotal;
+      const unitCost =
+        it.cost_price !== undefined && it.cost_price !== null
+          ? Number(it.cost_price)
+          : (it.id ? currentCostMap.get(it.id) : undefined) ??
+            currentCostMap.get(it.name.toLowerCase()) ??
+            0;
+      productCost += unitCost * Number(it.qty || 1);
+    }
+
+    return {
+      productRevenue,
+      productCost,
+      profit: productRevenue - productCost,
+      shipping,
+    };
+  }
+
+  const stats = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfWeek = startOfToday - 6 * 24 * 3600 * 1000;
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+    let revenue = 0;
+    let cost = 0;
+    let profit = 0;
+    let shipping = 0;
+    let units = 0;
+    let count = 0;
+
+    for (const o of orders) {
+      const t = new Date(o.created_at).getTime();
+      if (period === "hoy" && t < startOfToday) continue;
+      if (period === "semana" && t < startOfWeek) continue;
+      if (period === "mes" && t < startOfMonth) continue;
+
+      const f = getOrderFinancials(o);
+      revenue += f.productRevenue;
+      cost += f.productCost;
+      profit += f.profit;
+      shipping += f.shipping;
+      count += 1;
+      for (const it of o.items ?? []) {
+        if (it.id !== "envio" && !it.name.toLowerCase().includes("envío")) {
+          units += Number(it.qty || 1);
+        }
+      }
+    }
+
+    return { revenue, cost, profit, shipping, units, count };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders, period, currentCostMap]);
+
+  async function markDelivered(o: Order) {
+    await supabase.from("orders").update({ delivered_at: new Date().toISOString() }).eq("id", o.id);
+    // Si era un pedido web en efectivo (no manual), descontamos stock al entregar
+    if (o.payment_method === "efectivo" && o.address !== "Venta manual") {
+      for (const it of o.items ?? []) {
+        if (!it.id || it.id === "envio") continue;
+        await supabase.rpc("decrement_stock", { p_id: it.id, p_qty: it.qty });
+      }
+    }
     load();
+  }
+
+  async function submitManualSale(e: React.FormEvent) {
+    e.preventDefault();
+    const prod = products.find((p) => p.id === selProductId);
+    if (!prod) return;
+    setSavingManual(true);
+
+    const qty = Math.max(1, Math.floor(Number(manualQty)));
+    const unitPrice = manualCustomPrice !== "" ? Number(manualCustomPrice) : Number(prod.price);
+    const unitCost = Number(prod.cost_price || 0);
+    const total = Math.round(unitPrice * qty * 100) / 100;
+    const nowIso = new Date().toISOString();
+
+    const { error } = await supabase.from("orders").insert({
+      id: crypto.randomUUID(),
+      customer_name: manualCustomer.trim() || "Venta directa",
+      phone: "",
+      email: "",
+      address: "Venta manual",
+      items: [
+        {
+          id: prod.id,
+          name: prod.name,
+          price: unitPrice,
+          cost_price: unitCost,
+          qty,
+        },
+      ],
+      total,
+      payment_method: manualMethod,
+      status: manualMethod === "mercadopago" ? "pagado" : "efectivo",
+      paid_at: nowIso,
+      delivered_at: nowIso,
+    });
+
+    if (!error) {
+      await supabase.rpc("decrement_stock", { p_id: prod.id, p_qty: qty });
+      setManualCustomer("");
+      setManualCustomPrice("");
+      setManualQty(1);
+      setShowManual(false);
+      await load();
+    } else {
+      alert("Error al registrar venta: " + error.message);
+    }
+    setSavingManual(false);
   }
 
   const visible = orders.filter((o) => {
@@ -59,6 +228,11 @@ export default function PedidosPage() {
   });
 
   const pendientes = orders.filter((o) => !o.delivered_at).length;
+  const selectedProd = products.find((p) => p.id === selProductId);
+  const manualUnitPrice =
+    manualCustomPrice !== "" ? Number(manualCustomPrice) : Number(selectedProd?.price || 0);
+  const manualEstProfit =
+    (manualUnitPrice - Number(selectedProd?.cost_price || 0)) * Math.max(1, manualQty);
 
   if (logged === null) {
     return <main className="grid min-h-dvh place-items-center bg-zinc-950 text-zinc-400">Cargando...</main>;
@@ -80,12 +254,25 @@ export default function PedidosPage() {
     { id: "entregados", label: "Entregados" },
   ];
 
+  const periods: { id: Period; label: string }[] = [
+    { id: "hoy", label: "Hoy" },
+    { id: "semana", label: "7 días" },
+    { id: "mes", label: "Este mes" },
+    { id: "todo", label: "Todo" },
+  ];
+
   return (
     <main className="min-h-dvh bg-zinc-950 px-4 py-10 text-white sm:px-6">
       <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold">Pedidos</h1>
-          <div className="flex gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-3xl font-bold">Pedidos y Ganancias</h1>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setShowManual((v) => !v)}
+              className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-500 px-4 py-2 text-sm font-bold text-white shadow-lg transition hover:brightness-110"
+            >
+              {showManual ? "Cerrar" : "+ Registrar venta"}
+            </button>
             <button onClick={load} className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5">
               Actualizar
             </button>
@@ -95,6 +282,153 @@ export default function PedidosPage() {
           </div>
         </div>
 
+        {/* FORMULARIO VENTA MANUAL */}
+        {showManual && (
+          <form
+            onSubmit={submitManualSale}
+            className="space-y-4 rounded-3xl border border-fuchsia-500/40 bg-zinc-900/90 p-5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">Registrar venta manual (Instagram / Local)</h2>
+              <span className="text-xs text-zinc-400">Descuenta stock automáticamente</span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-xs text-zinc-400 sm:col-span-2">
+                Producto vendido
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={selProductId}
+                  onChange={(e) => {
+                    setSelProductId(e.target.value);
+                    setManualCustomPrice("");
+                  }}
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — {money(p.price)} (Stock: {p.stock})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="text-xs text-zinc-400">
+                Cantidad
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  className={`${inputCls} mt-1`}
+                  value={manualQty}
+                  onChange={(e) => setManualQty(Number(e.target.value))}
+                  required
+                />
+              </label>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-xs text-zinc-400">
+                Precio cobrado c/u ($)
+                <input
+                  type="number"
+                  step="0.01"
+                  className={`${inputCls} mt-1`}
+                  placeholder={selectedProd ? String(selectedProd.price) : "0"}
+                  value={manualCustomPrice}
+                  onChange={(e) => setManualCustomPrice(e.target.value)}
+                />
+              </label>
+
+              <label className="text-xs text-zinc-400">
+                Medio de pago
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={manualMethod}
+                  onChange={(e) => setManualMethod(e.target.value as "efectivo" | "mercadopago")}
+                >
+                  <option value="efectivo">💵 Efectivo</option>
+                  <option value="mercadopago">💳 Mercado Pago / Transf.</option>
+                </select>
+              </label>
+
+              <label className="text-xs text-zinc-400">
+                Cliente (opcional)
+                <input
+                  type="text"
+                  className={`${inputCls} mt-1`}
+                  placeholder="Ej: Juan (@juan_ig)"
+                  value={manualCustomer}
+                  onChange={(e) => setManualCustomer(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+              <div className="text-sm">
+                <span className="text-zinc-400">Total venta: </span>
+                <strong className="text-white">{money(manualUnitPrice * Math.max(1, manualQty))}</strong>
+                <span className="mx-2 text-zinc-600">·</span>
+                <span className="text-zinc-400">Ganancia neta: </span>
+                <strong className={manualEstProfit >= 0 ? "text-emerald-400" : "text-red-400"}>
+                  {money(manualEstProfit)}
+                </strong>
+              </div>
+              <button
+                type="submit"
+                disabled={savingManual || !selProductId}
+                className="rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-black transition hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {savingManual ? "Guardando..." : "Guardar venta"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* RESUMEN DE GANANCIAS */}
+        <section className="space-y-3 rounded-3xl border border-white/10 bg-white/5 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-white">Resumen de caja y ganancias</h2>
+              <p className="text-xs text-zinc-400">
+                {stats.count} {stats.count === 1 ? "venta" : "ventas"} · {stats.units} {stats.units === 1 ? "vaper" : "vapers"}
+              </p>
+            </div>
+            <div className="flex gap-1.5 rounded-xl bg-zinc-900 p-1">
+              {periods.map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => setPeriod(p.id)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
+                    period === p.id ? "bg-fuchsia-600 text-white" : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl border border-white/10 bg-zinc-900/80 p-3.5">
+              <p className="text-xs text-zinc-400">Facturado (prod.)</p>
+              <p className="mt-1 text-lg font-bold text-white sm:text-xl">{money(stats.revenue)}</p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-zinc-900/80 p-3.5">
+              <p className="text-xs text-zinc-400">Costo mercadería</p>
+              <p className="mt-1 text-lg font-bold text-zinc-300 sm:text-xl">{money(stats.cost)}</p>
+            </div>
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+              <p className="text-xs text-emerald-300">Ganancia neta</p>
+              <p className="mt-1 text-lg font-extrabold text-emerald-400 sm:text-xl">{money(stats.profit)}</p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-zinc-900/80 p-3.5">
+              <p className="text-xs text-zinc-400">Envíos cobrados</p>
+              <p className="mt-1 text-lg font-bold text-fuchsia-400 sm:text-xl">{money(stats.shipping)}</p>
+            </div>
+          </div>
+        </section>
+
+        {/* TABS DE PEDIDOS */}
         <div className="flex flex-wrap gap-2">
           {tabs.map((t) => (
             <button
@@ -111,62 +445,80 @@ export default function PedidosPage() {
 
         {visible.length === 0 && <p className="text-zinc-400">No hay pedidos en esta lista.</p>}
 
-        {visible.map((o) => (
-          <div key={o.id} className="space-y-3 rounded-3xl border border-white/10 bg-white/5 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-lg font-semibold">{o.customer_name}</p>
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  o.payment_method === "mercadopago" ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"
-                }`}
-              >
-                {o.payment_method === "mercadopago" ? "✅ Pagado (Mercado Pago)" : "💵 Efectivo: a coordinar"}
-              </span>
-            </div>
+        {visible.map((o) => {
+          const fin = getOrderFinancials(o);
+          return (
+            <div key={o.id} className="space-y-3 rounded-3xl border border-white/10 bg-white/5 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <p className="text-lg font-semibold">{o.customer_name}</p>
+                  {o.address === "Venta manual" && (
+                    <span className="rounded-full bg-fuchsia-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-fuchsia-300">
+                      Manual
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    o.payment_method === "mercadopago"
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-amber-500/20 text-amber-300"
+                  }`}
+                >
+                  {o.payment_method === "mercadopago" ? "✅ Mercado Pago" : "💵 Efectivo"}
+                </span>
+              </div>
 
-            <div className="space-y-1 text-sm text-zinc-300">
-              <p>📞 {o.phone}</p>
-              <p>✉️ {o.email}</p>
-              <p>📍 {o.address}</p>
-              <p className="text-xs text-zinc-500">
-                {new Date(o.created_at).toLocaleString("es-AR")} · Pedido {o.id.slice(0, 8)}
-              </p>
-            </div>
+              <div className="space-y-1 text-sm text-zinc-300">
+                {o.phone && <p>📞 {o.phone}</p>}
+                {o.address && o.address !== "Venta manual" && <p>📍 {o.address}</p>}
+                <p className="text-xs text-zinc-500">
+                  {new Date(o.created_at).toLocaleString("es-AR")} · Pedido {o.id.slice(0, 8)}
+                </p>
+              </div>
 
-            <ul className="space-y-1 border-t border-white/10 pt-3 text-sm">
-              {o.items.map((i, k) => (
-                <li key={k} className="flex justify-between gap-3">
-                  <span>{i.qty} × {i.name}</span>
-                  <span className="text-zinc-400">{money(i.qty * i.price)}</span>
-                </li>
-              ))}
-            </ul>
+              <ul className="space-y-1 border-t border-white/10 pt-3 text-sm">
+                {o.items.map((i, k) => (
+                  <li key={k} className="flex justify-between gap-3">
+                    <span>
+                      {i.qty} × {i.name}
+                    </span>
+                    <span className="text-zinc-400">{money(i.qty * i.price)}</span>
+                  </li>
+                ))}
+              </ul>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-              <p className="text-xl font-bold text-fuchsia-400">{money(o.total)}</p>
-              <div className="flex gap-2">
-                {o.phone && (
-                  <a
-                    href={`https://wa.me/${o.phone.replace(/\D/g, "")}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-xl bg-[#25D366] px-4 py-2 text-sm font-semibold text-black"
-                  >
-                    Escribirle
-                  </a>
-                )}
-                {!o.delivered_at && (
-                  <button
-                    onClick={() => markDelivered(o.id)}
-                    className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5"
-                  >
-                    Marcar entregado
-                  </button>
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+                <div>
+                  <p className="text-xl font-bold text-fuchsia-400">{money(o.total)}</p>
+                  <p className="text-xs text-emerald-400">
+                    Ganancia neta: <strong>{money(fin.profit)}</strong>
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {o.phone && (
+                    <a
+                      href={`https://wa.me/${o.phone.replace(/\D/g, "")}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-xl bg-[#25D366] px-4 py-2 text-sm font-semibold text-black"
+                    >
+                      Escribirle
+                    </a>
+                  )}
+                  {!o.delivered_at && (
+                    <button
+                      onClick={() => markDelivered(o)}
+                      className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5"
+                    >
+                      Marcar entregado
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </main>
   );

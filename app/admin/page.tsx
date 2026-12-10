@@ -7,6 +7,7 @@ type Product = {
   name: string;
   description: string | null;
   price: number;
+  cost_price: number | null;
   image_url: string | null;
   extra_images: string[] | null;
   category: string | null;
@@ -45,6 +46,9 @@ async function uploadImage(original: File) {
   return supabase.storage.from("products").getPublicUrl(path).data.publicUrl;
 }
 
+const money = (n: number) =>
+  "$" + Number(n || 0).toLocaleString("es-AR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
 const input =
   "w-full rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-white outline-none focus:border-fuchsia-500";
 const small = "mt-1 block rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-white";
@@ -70,6 +74,7 @@ export default function AdminPage() {
   const [category, setCategory] = useState("");
   const [brand, setBrand] = useState("");
   const [price, setPrice] = useState("");
+  const [costPrice, setCostPrice] = useState("");
   const [stock, setStock] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [extraFiles, setExtraFiles] = useState<File[]>([]);
@@ -145,6 +150,7 @@ export default function AdminPage() {
         category: category.trim() || null,
         brand: brand.trim() || null,
         price: Number(price),
+        cost_price: Number(costPrice || 0),
         stock: Number(stock || 0),
         image_url,
         extra_images,
@@ -156,6 +162,7 @@ export default function AdminPage() {
       setCategory("");
       setBrand("");
       setPrice("");
+      setCostPrice("");
       setStock("");
       setImageFile(null);
       setExtraFiles([]);
@@ -205,6 +212,9 @@ export default function AdminPage() {
     }
   }
 
+  const previewProfit =
+    price !== "" ? Number(price) - Number(costPrice || 0) : null;
+
   if (logged === null) {
     return <main className="grid min-h-screen place-items-center bg-zinc-950 text-zinc-400">Cargando...</main>;
   }
@@ -229,7 +239,9 @@ export default function AdminPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-3xl font-bold">Panel de administración</h1>
           <div className="flex gap-3">
-            <a href="/admin/pedidos" className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5">Pedidos</a>
+            <a href="/admin/pedidos" className="rounded-xl border border-fuchsia-500/50 bg-fuchsia-500/10 px-4 py-2 text-sm font-semibold text-fuchsia-300 hover:bg-fuchsia-500/20">
+              Pedidos y Ganancias
+            </a>
             <a href="/" className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5">Ver tienda</a>
             <button onClick={() => supabase.auth.signOut()} className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5">
               Salir
@@ -268,10 +280,23 @@ export default function AdminPage() {
           </div>
           <datalist id="lista-categorias">{categories.map((c) => <option key={c} value={c} />)}</datalist>
           <datalist id="lista-marcas">{brands.map((b) => <option key={b} value={b} />)}</datalist>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <input className={input} type="number" step="0.01" min="0" placeholder="Precio (en pesos)" value={price} onChange={(e) => setPrice(e.target.value)} required />
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <input className={input} type="number" step="0.01" min="0" placeholder="Precio venta ($)" value={price} onChange={(e) => setPrice(e.target.value)} required />
+            <input className={input} type="number" step="0.01" min="0" placeholder="Precio costo ($)" value={costPrice} onChange={(e) => setCostPrice(e.target.value)} />
             <input className={input} type="number" min="0" placeholder="Stock" value={stock} onChange={(e) => setStock(e.target.value)} />
           </div>
+
+          {previewProfit !== null && (
+            <p className="text-xs text-zinc-300">
+              Ganancia estimada por unidad:{" "}
+              <span className={previewProfit >= 0 ? "font-bold text-emerald-400" : "font-bold text-red-400"}>
+                {money(previewProfit)}
+              </span>
+              {Number(price) > 0 && ` (${Math.round((previewProfit / Number(price)) * 100)}% margen)`}
+            </p>
+          )}
+
           <label className="block text-sm text-zinc-400">
             Foto principal
             <input type="file" accept="image/*" className="mt-1 block" onChange={(e) => setImageFile(e.target.files?.[0] ?? null)} />
@@ -287,72 +312,88 @@ export default function AdminPage() {
         <div className={`${card} space-y-4`}>
           <h2 className="text-xl font-semibold">Mis productos ({products.length})</h2>
           {products.length === 0 && <p className="text-zinc-400">Todavía no cargaste productos.</p>}
-          {products.map((p) => (
-            <div key={p.id} className="space-y-3 rounded-2xl border border-white/10 p-4">
-              <div className="flex flex-wrap items-center gap-4">
-                {p.image_url && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={p.image_url} alt={p.name} className="h-16 w-16 rounded-xl object-cover" />
-                )}
-                <div className="min-w-[140px] flex-1">
-                  <p className="font-semibold">{p.name}</p>
-                  <p className={`text-xs ${p.active ? "text-emerald-400" : "text-zinc-500"}`}>
-                    {p.active ? "Visible en la tienda" : "Oculto"} · {1 + (p.extra_images?.length ?? 0)} foto(s)
-                  </p>
+          {products.map((p) => {
+            const unitProfit = Number(p.price) - Number(p.cost_price || 0);
+            return (
+              <div key={p.id} className="space-y-3 rounded-2xl border border-white/10 p-4">
+                <div className="flex flex-wrap items-center gap-4">
+                  {p.image_url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={p.image_url} alt={p.name} className="h-16 w-16 rounded-xl object-cover" />
+                  )}
+                  <div className="min-w-[140px] flex-1">
+                    <p className="font-semibold">{p.name}</p>
+                    <p className={`text-xs ${p.active ? "text-emerald-400" : "text-zinc-500"}`}>
+                      {p.active ? "Visible en la tienda" : "Oculto"} · {1 + (p.extra_images?.length ?? 0)} foto(s) · Ganancia:{" "}
+                      <span className={unitProfit >= 0 ? "font-semibold text-emerald-400" : "font-semibold text-red-400"}>
+                        {money(unitProfit)}
+                      </span>
+                    </p>
+                  </div>
+                  <button onClick={() => updateProduct(p.id, { active: !p.active })} className="rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/5">
+                    {p.active ? "Ocultar" : "Mostrar"}
+                  </button>
+                  <button onClick={() => deleteProduct(p.id)} className="rounded-lg border border-red-500/40 px-3 py-2 text-xs text-red-400 hover:bg-red-500/10">
+                    Borrar
+                  </button>
                 </div>
-                <button onClick={() => updateProduct(p.id, { active: !p.active })} className="rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/5">
-                  {p.active ? "Ocultar" : "Mostrar"}
-                </button>
-                <button onClick={() => deleteProduct(p.id)} className="rounded-lg border border-red-500/40 px-3 py-2 text-xs text-red-400 hover:bg-red-500/10">
-                  Borrar
-                </button>
-              </div>
 
-              <div className="flex flex-wrap items-end gap-3">
-                <label className="text-xs text-zinc-400">
-                  Precio
-                  <input
-                    className={`${small} w-28`}
-                    type="number"
-                    step="0.01"
-                    defaultValue={p.price}
-                    onBlur={(e) => Number(e.target.value) !== Number(p.price) && updateProduct(p.id, { price: Number(e.target.value) })}
-                  />
-                </label>
-                <label className="text-xs text-zinc-400">
-                  Stock
-                  <input
-                    className={`${small} w-20`}
-                    type="number"
-                    defaultValue={p.stock}
-                    onBlur={(e) => Number(e.target.value) !== p.stock && updateProduct(p.id, { stock: Number(e.target.value) })}
-                  />
-                </label>
-                <label className="text-xs text-zinc-400">
-                  Categoría
-                  <input
-                    className={`${small} w-36`}
-                    list="lista-categorias"
-                    defaultValue={p.category ?? ""}
-                    onBlur={(e) => (e.target.value.trim() || null) !== p.category && updateProduct(p.id, { category: e.target.value.trim() || null })}
-                  />
-                </label>
-                <label className="text-xs text-zinc-400">
-                  Marca
-                  <input
-                    className={`${small} w-32`}
-                    list="lista-marcas"
-                    defaultValue={p.brand ?? ""}
-                    onBlur={(e) => (e.target.value.trim() || null) !== p.brand && updateProduct(p.id, { brand: e.target.value.trim() || null })}
-                  />
-                </label>
-                <label className="cursor-pointer rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/5">
-                  ＋ Agregar fotos
-                  <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => addPhotos(p, e.target.files)} />
-                </label>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="text-xs text-zinc-400">
+                    Precio venta
+                    <input
+                      className={`${small} w-28`}
+                      type="number"
+                      step="0.01"
+                      defaultValue={p.price}
+                      onBlur={(e) => Number(e.target.value) !== Number(p.price) && updateProduct(p.id, { price: Number(e.target.value) })}
+                    />
+                  </label>
+                  <label className="text-xs text-zinc-400">
+                    Costo
+                    <input
+                      className={`${small} w-28`}
+                      type="number"
+                      step="0.01"
+                      defaultValue={p.cost_price ?? 0}
+                      onBlur={(e) => Number(e.target.value) !== Number(p.cost_price ?? 0) && updateProduct(p.id, { cost_price: Number(e.target.value) })}
+                    />
+                  </label>
+                  <label className="text-xs text-zinc-400">
+                    Stock
+                    <input
+                      className={`${small} w-20`}
+                      type="number"
+                      defaultValue={p.stock}
+                      onBlur={(e) => Number(e.target.value) !== p.stock && updateProduct(p.id, { stock: Number(e.target.value) })}
+                    />
+                  </label>
+                  <label className="text-xs text-zinc-400">
+                    Categoría
+                    <input
+                      className={`${small} w-32`}
+                      list="lista-categorias"
+                      defaultValue={p.category ?? ""}
+                      onBlur={(e) => (e.target.value.trim() || null) !== p.category && updateProduct(p.id, { category: e.target.value.trim() || null })}
+                    />
+                  </label>
+                  <label className="text-xs text-zinc-400">
+                    Marca
+                    <input
+                      className={`${small} w-28`}
+                      list="lista-marcas"
+                      defaultValue={p.brand ?? ""}
+                      onBlur={(e) => (e.target.value.trim() || null) !== p.brand && updateProduct(p.id, { brand: e.target.value.trim() || null })}
+                    />
+                  </label>
+                  <label className="cursor-pointer rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/5">
+                    ＋ Agregar fotos
+                    <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => addPhotos(p, e.target.files)} />
+                  </label>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </main>

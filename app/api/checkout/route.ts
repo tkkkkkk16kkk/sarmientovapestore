@@ -42,10 +42,10 @@ export async function POST(req: Request) {
 
   const admin = createClient(supabaseUrl, serviceKey);
 
-  // precios y stock REALES desde la base de datos
+  // precios, costos y stock REALES desde la base de datos
   const { data: products, error: prodError } = await admin
     .from("products")
-    .select("id,name,price,stock,active")
+    .select("id,name,price,cost_price,stock,active")
     .in("id", items.map((i) => i.id));
 
   if (prodError) {
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const lines: { id: string; name: string; price: number; qty: number }[] = [];
+  const lines: { id: string; name: string; price: number; cost_price: number; qty: number }[] = [];
   let total = 0;
   for (const it of items) {
     const qty = Math.floor(Number(it.qty));
@@ -78,12 +78,18 @@ export async function POST(req: Request) {
     if (p.stock < qty) {
       return NextResponse.json({ error: `No hay stock suficiente de ${p.name}.` }, { status: 409 });
     }
-    lines.push({ id: p.id, name: p.name, price: Number(p.price), qty });
+    lines.push({
+      id: p.id,
+      name: p.name,
+      price: Number(p.price),
+      cost_price: Number(p.cost_price || 0),
+      qty,
+    });
     total += Number(p.price) * qty;
   }
 
   if (isDelivery) {
-    lines.push({ id: "envio", name: "Envío a domicilio", price: SHIPPING_COST, qty: 1 });
+    lines.push({ id: "envio", name: "Envío a domicilio", price: SHIPPING_COST, cost_price: SHIPPING_COST, qty: 1 });
     total += SHIPPING_COST;
   }
 

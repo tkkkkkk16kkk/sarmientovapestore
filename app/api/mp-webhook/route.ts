@@ -16,11 +16,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  // se consulta el pago directamente a Mercado Pago
   const r = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
     headers: { Authorization: `Bearer ${process.env.MP_ACCESS_TOKEN}` },
   });
-  if (!r.ok) return NextResponse.json({ error: "No se pudo verificar" }, { status: 502 }); // MP reintenta
+  if (!r.ok) return NextResponse.json({ error: "No se pudo verificar" }, { status: 502 });
 
   const pay = await r.json();
   if (pay.status !== "approved" || !pay.external_reference) {
@@ -40,10 +39,9 @@ export async function POST(req: Request) {
 
   if (!current || current.status !== "pendiente_pago") return NextResponse.json({ ok: true });
   if (Math.abs(Number(current.total) - Number(pay.transaction_amount)) > 0.01) {
-    return NextResponse.json({ ok: true }); // el monto no coincide: no se marca como pagado
+    return NextResponse.json({ ok: true });
   }
 
-  // solo pasa de "pendiente_pago" a "pagado" una vez
   const { data: order } = await admin
     .from("orders")
     .update({ status: "pagado", payment_id: String(pay.id), paid_at: new Date().toISOString() })
@@ -54,6 +52,7 @@ export async function POST(req: Request) {
 
   if (order) {
     for (const it of order.items as { id: string; qty: number }[]) {
+      if (!it.id || it.id === "envio") continue;
       await admin.rpc("decrement_stock", { p_id: it.id, p_qty: it.qty });
     }
   }
