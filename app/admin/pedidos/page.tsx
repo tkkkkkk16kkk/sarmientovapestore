@@ -39,7 +39,7 @@ type Withdrawal = {
   created_at: string;
 };
 
-type Filter = "pendientes" | "mp" | "efectivo" | "entregados";
+type Filter = "pendientes" | "mp" | "efectivo" | "entregados" | "historial";
 type Period = "hoy" | "semana" | "mes" | "todo";
 
 const money = (n: number) =>
@@ -222,9 +222,60 @@ export default function PedidosPage() {
     };
   }, [orders, period, bounds, getOrderFinancials, periodWithdrawals]);
 
+  // Listado plano de cada producto vendido con su fecha y hora
+  const salesHistoryRows = useMemo(() => {
+    const rows: {
+      rowKey: string;
+      orderId: string;
+      createdAt: string;
+      productName: string;
+      qty: number;
+      lineRevenue: number;
+      lineProfit: number;
+      customerName: string;
+      paymentMethod: string | null;
+      hasShipping: boolean;
+      isManual: boolean;
+    }[] = [];
+
+    for (const o of orders) {
+      const fin = getOrderFinancials(o);
+      const hasShipping = fin.shipping > 0 || o.address === "Venta manual (con envío)";
+      const isManual = !!o.address?.startsWith("Venta manual");
+
+      (o.items ?? []).forEach((it, idx) => {
+        if (it.id === "envio" || it.name.toLowerCase().includes("envío")) return;
+        const q = Number(it.qty || 1);
+        const lineRev = Number(it.price || 0) * q;
+        const unitCost =
+          it.cost_price !== undefined && it.cost_price !== null
+            ? Number(it.cost_price)
+            : (it.id ? currentCostMap.get(it.id) : undefined) ??
+              currentCostMap.get(it.name.toLowerCase()) ??
+              0;
+
+        rows.push({
+          rowKey: `${o.id}-${idx}`,
+          orderId: o.id,
+          createdAt: o.created_at,
+          productName: it.name,
+          qty: q,
+          lineRevenue: lineRev,
+          lineProfit: lineRev - unitCost * q,
+          customerName: o.customer_name,
+          paymentMethod: o.payment_method,
+          hasShipping,
+          isManual,
+        });
+      });
+    }
+
+    return rows;
+  }, [orders, getOrderFinancials, currentCostMap]);
+
   async function markDelivered(o: Order) {
     await supabase.from("orders").update({ delivered_at: new Date().toISOString() }).eq("id", o.id);
-    if (o.payment_method === "efectivo" && o.address !== "Venta manual") {
+    if (o.payment_method === "efectivo" && !o.address?.startsWith("Venta manual")) {
       for (const it of o.items ?? []) {
         if (!it.id || it.id === "envio") continue;
         await supabase.rpc("decrement_stock", { p_id: it.id, p_qty: it.qty });
@@ -343,6 +394,7 @@ export default function PedidosPage() {
   });
 
   const pendientes = orders.filter((o) => !o.delivered_at).length;
+  const entregadosCount = orders.filter((o) => !!o.delivered_at).length;
   const selectedProd = products.find((p) => p.id === selProductId);
   const manualUnitPrice =
     manualCustomPrice !== "" ? Number(manualCustomPrice) : Number(selectedProd?.price || 0);
@@ -368,7 +420,8 @@ export default function PedidosPage() {
     { id: "pendientes", label: `Por entregar (${pendientes})` },
     { id: "mp", label: "💳 Mercado Pago" },
     { id: "efectivo", label: "💵 Efectivo" },
-    { id: "entregados", label: "Entregados" },
+    { id: "entregados", label: `Entregados (${entregadosCount})` },
+    { id: "historial", label: `📋 Historial de ventas (${salesHistoryRows.length})` },
   ];
 
   const periods: { id: Period; label: string }[] = [
@@ -745,89 +798,150 @@ export default function PedidosPage() {
           ))}
         </div>
 
-        {visible.length === 0 && <p className="text-zinc-400">No hay pedidos en esta lista.</p>}
-
-        {visible.map((o) => {
-          const fin = getOrderFinancials(o);
-          const isManual = o.address?.startsWith("Venta manual");
-          const hasShipping = fin.shipping > 0 || o.address === "Venta manual (con envío)";
-          return (
-            <div key={o.id} className="space-y-3 rounded-3xl border border-white/10 bg-white/5 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-lg font-semibold">{o.customer_name}</p>
-                  {isManual && (
-                    <span className="rounded-full bg-fuchsia-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-fuchsia-300">
-                      Manual
-                    </span>
-                  )}
-                  {hasShipping && (
-                    <span className="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-300">
-                      🚚 Con envío
-                    </span>
-                  )}
-                </div>
-                <span
-                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                    o.payment_method === "mercadopago"
-                      ? "bg-emerald-500/20 text-emerald-300"
-                      : "bg-amber-500/20 text-amber-300"
-                  }`}
-                >
-                  {o.payment_method === "mercadopago" ? "✅ Mercado Pago" : "💵 Efectivo"}
-                </span>
-              </div>
-
-              <div className="space-y-1 text-sm text-zinc-300">
-                {o.phone && <p>📞 {o.phone}</p>}
-                {o.address && !isManual && <p>📍 {o.address}</p>}
-                <p className="text-xs text-zinc-400">
-                  🕒 {new Date(o.created_at).toLocaleString("es-AR")} · Pedido {o.id.slice(0, 8)}
-                </p>
-              </div>
-
-              <ul className="space-y-1 border-t border-white/10 pt-3 text-sm">
-                {o.items.map((i, k) => (
-                  <li key={k} className="flex justify-between gap-3">
-                    <span>
-                      {i.qty} × {i.name}
-                    </span>
-                    <span className="text-zinc-400">{money(i.qty * i.price)}</span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-                <div>
-                  <p className="text-xl font-bold text-fuchsia-400">{money(o.total)}</p>
-                  <p className="text-xs text-emerald-400">
-                    Ganancia neta: <strong>{money(fin.profit)}</strong>
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  {o.phone && (
-                    <a
-                      href={`https://wa.me/${o.phone.replace(/\D/g, "")}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="rounded-xl bg-[#25D366] px-4 py-2 text-sm font-semibold text-black"
-                    >
-                      Escribirle
-                    </a>
-                  )}
-                  {!o.delivered_at && (
-                    <button
-                      onClick={() => markDelivered(o)}
-                      className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5"
-                    >
-                      Marcar entregado
-                    </button>
-                  )}
-                </div>
-              </div>
+        {/* APARTADO: HISTORIAL DE PRODUCTOS VENDIDOS */}
+        {filter === "historial" ? (
+          <section className="space-y-3 rounded-3xl border border-white/10 bg-white/5 p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-white">Detalle de productos vendidos</h2>
+              <span className="text-xs text-zinc-400">{salesHistoryRows.length} registros</span>
             </div>
-          );
-        })}
+
+            {salesHistoryRows.length === 0 ? (
+              <p className="text-sm text-zinc-400">Todavía no hay ventas registradas.</p>
+            ) : (
+              <div className="space-y-2">
+                {salesHistoryRows.map((r) => (
+                  <div
+                    key={r.rowKey}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-zinc-900/80 p-3.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-fuchsia-500/20 px-2 py-0.5 text-xs font-bold text-fuchsia-300">
+                          {r.qty}×
+                        </span>
+                        <p className="text-sm font-bold text-white">{r.productName}</p>
+                        {r.hasShipping && (
+                          <span className="rounded-full bg-cyan-500/20 px-2 py-0.5 text-[11px] font-semibold text-cyan-300">
+                            🚚 Con envío
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-400">
+                        📅{" "}
+                        {new Date(r.createdAt).toLocaleString("es-AR", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}{" "}
+                        · 👤 {r.customerName}
+                        {r.isManual ? " (Manual)" : ""}
+                      </p>
+                    </div>
+
+                    <div className="text-right">
+                      <p className="text-sm font-bold text-white">{money(r.lineRevenue)}</p>
+                      <p className="text-xs text-emerald-400">
+                        Ganancia: <strong>+{money(r.lineProfit)}</strong> ·{" "}
+                        <span className="text-zinc-400">
+                          {r.paymentMethod === "mercadopago" ? "MP" : "Efectivo"}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          <>
+            {visible.length === 0 && <p className="text-zinc-400">No hay pedidos en esta lista.</p>}
+
+            {visible.map((o) => {
+              const fin = getOrderFinancials(o);
+              const isManual = o.address?.startsWith("Venta manual");
+              const hasShipping = fin.shipping > 0 || o.address === "Venta manual (con envío)";
+              return (
+                <div key={o.id} className="space-y-3 rounded-3xl border border-white/10 bg-white/5 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-lg font-semibold">{o.customer_name}</p>
+                      {isManual && (
+                        <span className="rounded-full bg-fuchsia-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-fuchsia-300">
+                          Manual
+                        </span>
+                      )}
+                      {hasShipping && (
+                        <span className="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-300">
+                          🚚 Con envío
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                        o.payment_method === "mercadopago"
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : "bg-amber-500/20 text-amber-300"
+                      }`}
+                    >
+                      {o.payment_method === "mercadopago" ? "✅ Mercado Pago" : "💵 Efectivo"}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1 text-sm text-zinc-300">
+                    {o.phone && <p>📞 {o.phone}</p>}
+                    {o.address && !isManual && <p>📍 {o.address}</p>}
+                    <p className="text-xs text-zinc-400">
+                      🕒 {new Date(o.created_at).toLocaleString("es-AR")} · Pedido {o.id.slice(0, 8)}
+                    </p>
+                  </div>
+
+                  <ul className="space-y-1 border-t border-white/10 pt-3 text-sm">
+                    {o.items.map((i, k) => (
+                      <li key={k} className="flex justify-between gap-3">
+                        <span>
+                          {i.qty} × {i.name}
+                        </span>
+                        <span className="text-zinc-400">{money(i.qty * i.price)}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+                    <div>
+                      <p className="text-xl font-bold text-fuchsia-400">{money(o.total)}</p>
+                      <p className="text-xs text-emerald-400">
+                        Ganancia neta: <strong>{money(fin.profit)}</strong>
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      {o.phone && (
+                        <a
+                          href={`https://wa.me/${o.phone.replace(/\D/g, "")}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-xl bg-[#25D366] px-4 py-2 text-sm font-semibold text-black"
+                        >
+                          Escribirle
+                        </a>
+                      )}
+                      {!o.delivered_at && (
+                        <button
+                          onClick={() => markDelivered(o)}
+                          className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5"
+                        >
+                          Marcar entregado
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        )}
       </div>
     </main>
   );
