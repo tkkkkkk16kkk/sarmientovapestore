@@ -48,6 +48,12 @@ const money = (n: number) =>
 const inputCls =
   "w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-fuchsia-500";
 
+function getLocalDateTimeInput() {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function PedidosPage() {
   const [logged, setLogged] = useState<boolean | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -64,6 +70,9 @@ export default function PedidosPage() {
   const [manualMethod, setManualMethod] = useState<"efectivo" | "mercadopago">("efectivo");
   const [manualCustomer, setManualCustomer] = useState("");
   const [manualCustomPrice, setManualCustomPrice] = useState("");
+  const [manualHasShipping, setManualHasShipping] = useState(false);
+  const [manualShippingCost, setManualShippingCost] = useState("2000");
+  const [manualDateTime, setManualDateTime] = useState("");
   const [savingManual, setSavingManual] = useState(false);
 
   // Modal retiro de dinero
@@ -233,36 +242,54 @@ export default function PedidosPage() {
     const qty = Math.max(1, Math.floor(Number(manualQty)));
     const unitPrice = manualCustomPrice !== "" ? Number(manualCustomPrice) : Number(prod.price);
     const unitCost = Number(prod.cost_price || 0);
-    const total = Math.round(unitPrice * qty * 100) / 100;
-    const nowIso = new Date().toISOString();
+    const shipCost = manualHasShipping ? Math.max(0, Number(manualShippingCost || 0)) : 0;
+    const total = Math.round((unitPrice * qty + shipCost) * 100) / 100;
+    const saleIso = manualDateTime ? new Date(manualDateTime).toISOString() : new Date().toISOString();
+
+    const saleItems: OrderItem[] = [
+      {
+        id: prod.id,
+        name: prod.name,
+        price: unitPrice,
+        cost_price: unitCost,
+        qty,
+      },
+    ];
+
+    if (manualHasShipping) {
+      saleItems.push({
+        id: "envio",
+        name: "Envío a domicilio",
+        price: shipCost,
+        cost_price: 0,
+        qty: 1,
+      });
+    }
 
     const { error } = await supabase.from("orders").insert({
       id: crypto.randomUUID(),
       customer_name: manualCustomer.trim() || "Venta directa",
       phone: "",
       email: "",
-      address: "Venta manual",
-      items: [
-        {
-          id: prod.id,
-          name: prod.name,
-          price: unitPrice,
-          cost_price: unitCost,
-          qty,
-        },
-      ],
+      address: manualHasShipping ? "Venta manual (con envío)" : "Venta manual",
+      items: saleItems,
       total,
       payment_method: manualMethod,
       status: manualMethod === "mercadopago" ? "pagado" : "efectivo",
-      paid_at: nowIso,
-      delivered_at: nowIso,
+      created_at: saleIso,
+      paid_at: saleIso,
+      delivered_at: saleIso,
     });
 
     if (!error) {
-      await supabase.rpc("decrement_stock", { p_id: prod.id, p_qty: qty });
+      const { error: stockErr } = await supabase.rpc("decrement_stock", { p_id: prod.id, p_qty: qty });
+      if (stockErr) {
+        alert("Venta guardada, pero falló el descuento de stock: " + stockErr.message);
+      }
       setManualCustomer("");
       setManualCustomPrice("");
       setManualQty(1);
+      setManualHasShipping(false);
       setShowManual(false);
       await load();
     } else {
@@ -319,6 +346,8 @@ export default function PedidosPage() {
   const selectedProd = products.find((p) => p.id === selProductId);
   const manualUnitPrice =
     manualCustomPrice !== "" ? Number(manualCustomPrice) : Number(selectedProd?.price || 0);
+  const manualShipAmount = manualHasShipping ? Math.max(0, Number(manualShippingCost || 0)) : 0;
+  const manualEstTotal = manualUnitPrice * Math.max(1, manualQty) + manualShipAmount;
   const manualEstProfit =
     (manualUnitPrice - Number(selectedProd?.cost_price || 0)) * Math.max(1, manualQty);
 
@@ -357,7 +386,11 @@ export default function PedidosPage() {
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => {
-                setShowManual((v) => !v);
+                setShowManual((v) => {
+                  const next = !v;
+                  if (next) setManualDateTime(getLocalDateTimeInput());
+                  return next;
+                });
                 setShowWithdraw(false);
               }}
               className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-500 px-4 py-2 text-sm font-bold text-white shadow-lg transition hover:brightness-110"
@@ -534,10 +567,53 @@ export default function PedidosPage() {
               </label>
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-xs text-zinc-400">
+                Entrega
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={manualHasShipping ? "si" : "no"}
+                  onChange={(e) => setManualHasShipping(e.target.value === "si")}
+                >
+                  <option value="no">🏪 Sin envío (retira)</option>
+                  <option value="si">🚚 Con envío</option>
+                </select>
+              </label>
+
+              {manualHasShipping && (
+                <label className="text-xs text-zinc-400">
+                  Costo del envío ($)
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className={`${inputCls} mt-1`}
+                    value={manualShippingCost}
+                    onChange={(e) => setManualShippingCost(e.target.value)}
+                    required
+                  />
+                </label>
+              )}
+
+              <label className={`text-xs text-zinc-400 ${manualHasShipping ? "" : "sm:col-span-2"}`}>
+                Fecha y hora de la venta
+                <input
+                  type="datetime-local"
+                  className={`${inputCls} mt-1`}
+                  value={manualDateTime}
+                  onChange={(e) => setManualDateTime(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
               <div className="text-sm">
                 <span className="text-zinc-400">Total venta: </span>
-                <strong className="text-white">{money(manualUnitPrice * Math.max(1, manualQty))}</strong>
+                <strong className="text-white">{money(manualEstTotal)}</strong>
+                {manualHasShipping && (
+                  <span className="ml-1 text-xs text-fuchsia-300">(incl. envío)</span>
+                )}
                 <span className="mx-2 text-zinc-600">·</span>
                 <span className="text-zinc-400">Ganancia neta: </span>
                 <strong className={manualEstProfit >= 0 ? "text-emerald-400" : "text-red-400"}>
@@ -618,9 +694,7 @@ export default function PedidosPage() {
                 onClick={() => setShowWithdrawList((v) => !v)}
                 className="flex w-full items-center justify-between text-xs font-semibold text-amber-300 hover:text-amber-200"
               >
-                <span>
-                  Ver retiros del período ({periodWithdrawals.length})
-                </span>
+                <span>Ver retiros del período ({periodWithdrawals.length})</span>
                 <span>{showWithdrawList ? "Ocultar ▲" : "Mostrar ▼"}</span>
               </button>
 
@@ -675,14 +749,21 @@ export default function PedidosPage() {
 
         {visible.map((o) => {
           const fin = getOrderFinancials(o);
+          const isManual = o.address?.startsWith("Venta manual");
+          const hasShipping = fin.shipping > 0 || o.address === "Venta manual (con envío)";
           return (
             <div key={o.id} className="space-y-3 rounded-3xl border border-white/10 bg-white/5 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <p className="text-lg font-semibold">{o.customer_name}</p>
-                  {o.address === "Venta manual" && (
+                  {isManual && (
                     <span className="rounded-full bg-fuchsia-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-fuchsia-300">
                       Manual
+                    </span>
+                  )}
+                  {hasShipping && (
+                    <span className="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-300">
+                      🚚 Con envío
                     </span>
                   )}
                 </div>
@@ -699,9 +780,9 @@ export default function PedidosPage() {
 
               <div className="space-y-1 text-sm text-zinc-300">
                 {o.phone && <p>📞 {o.phone}</p>}
-                {o.address && o.address !== "Venta manual" && <p>📍 {o.address}</p>}
-                <p className="text-xs text-zinc-500">
-                  {new Date(o.created_at).toLocaleString("es-AR")} · Pedido {o.id.slice(0, 8)}
+                {o.address && !isManual && <p>📍 {o.address}</p>}
+                <p className="text-xs text-zinc-400">
+                  🕒 {new Date(o.created_at).toLocaleString("es-AR")} · Pedido {o.id.slice(0, 8)}
                 </p>
               </div>
 
