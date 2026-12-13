@@ -32,6 +32,13 @@ type ProductOption = {
   stock: number;
 };
 
+type Withdrawal = {
+  id: string;
+  amount: number;
+  note: string | null;
+  created_at: string;
+};
+
 type Filter = "pendientes" | "mp" | "efectivo" | "entregados";
 type Period = "hoy" | "semana" | "mes" | "todo";
 
@@ -45,6 +52,7 @@ export default function PedidosPage() {
   const [logged, setLogged] = useState<boolean | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<ProductOption[]>([]);
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [filter, setFilter] = useState<Filter>("pendientes");
   const [period, setPeriod] = useState<Period>("mes");
   const [bounds, setBounds] = useState<{ today: number; week: number; month: number } | null>(null);
@@ -58,6 +66,14 @@ export default function PedidosPage() {
   const [manualCustomPrice, setManualCustomPrice] = useState("");
   const [savingManual, setSavingManual] = useState(false);
 
+  // Modal retiro de dinero
+  const [showWithdraw, setShowWithdraw] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawNote, setWithdrawNote] = useState("");
+  const [withdrawMethod, setWithdrawMethod] = useState<"Efectivo" | "Mercado Pago">("Efectivo");
+  const [savingWithdraw, setSavingWithdraw] = useState(false);
+  const [showWithdrawList, setShowWithdrawList] = useState(false);
+
   const load = useCallback(async () => {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -67,7 +83,7 @@ export default function PedidosPage() {
       month: new Date(now.getFullYear(), now.getMonth(), 1).getTime(),
     });
 
-    const [{ data: ord }, { data: prods }] = await Promise.all([
+    const [{ data: ord }, { data: prods }, { data: withd }] = await Promise.all([
       supabase
         .from("orders")
         .select("*")
@@ -77,8 +93,13 @@ export default function PedidosPage() {
         .from("products")
         .select("id,name,price,cost_price,stock")
         .order("name", { ascending: true }),
+      supabase
+        .from("withdrawals")
+        .select("*")
+        .order("created_at", { ascending: false }),
     ]);
     setOrders((ord as Order[]) ?? []);
+    setWithdrawals((withd as Withdrawal[]) ?? []);
     const list = (prods as ProductOption[]) ?? [];
     setProducts(list);
     setSelProductId((prev) => prev || list[0]?.id || "");
@@ -134,6 +155,18 @@ export default function PedidosPage() {
     [currentCostMap]
   );
 
+  const periodWithdrawals = useMemo(() => {
+    return withdrawals.filter((w) => {
+      const t = new Date(w.created_at).getTime();
+      if (bounds) {
+        if (period === "hoy" && t < bounds.today) return false;
+        if (period === "semana" && t < bounds.week) return false;
+        if (period === "mes" && t < bounds.month) return false;
+      }
+      return true;
+    });
+  }, [withdrawals, period, bounds]);
+
   const stats = useMemo(() => {
     let revenue = 0;
     let cost = 0;
@@ -163,8 +196,22 @@ export default function PedidosPage() {
       }
     }
 
-    return { revenue, cost, profit, shipping, units, count };
-  }, [orders, period, bounds, getOrderFinancials]);
+    const withdrawn = periodWithdrawals.reduce((acc, w) => acc + Number(w.amount || 0), 0);
+    const availableCash = revenue + shipping - withdrawn;
+    const netProfitAfterWithdrawals = profit - withdrawn;
+
+    return {
+      revenue,
+      cost,
+      profit,
+      shipping,
+      units,
+      count,
+      withdrawn,
+      availableCash,
+      netProfitAfterWithdrawals,
+    };
+  }, [orders, period, bounds, getOrderFinancials, periodWithdrawals]);
 
   async function markDelivered(o: Order) {
     await supabase.from("orders").update({ delivered_at: new Date().toISOString() }).eq("id", o.id);
@@ -224,6 +271,41 @@ export default function PedidosPage() {
     setSavingManual(false);
   }
 
+  async function submitWithdrawal(e: React.FormEvent) {
+    e.preventDefault();
+    const amount = Number(withdrawAmount);
+    if (!amount || amount <= 0) return;
+    setSavingWithdraw(true);
+
+    const cleanNote = withdrawNote.trim();
+    const finalNote = cleanNote ? `${withdrawMethod} · ${cleanNote}` : withdrawMethod;
+
+    const { error } = await supabase.from("withdrawals").insert({
+      amount: Math.round(amount * 100) / 100,
+      note: finalNote,
+    });
+
+    if (!error) {
+      setWithdrawAmount("");
+      setWithdrawNote("");
+      setShowWithdraw(false);
+      await load();
+    } else {
+      alert("Error al registrar retiro: " + error.message);
+    }
+    setSavingWithdraw(false);
+  }
+
+  async function deleteWithdrawal(id: string) {
+    if (!confirm("¿Eliminar este retiro y devolver el monto a las cuentas?")) return;
+    const { error } = await supabase.from("withdrawals").delete().eq("id", id);
+    if (!error) {
+      await load();
+    } else {
+      alert("No se pudo eliminar: " + error.message);
+    }
+  }
+
   const visible = orders.filter((o) => {
     const done = !!o.delivered_at;
     if (filter === "entregados") return done;
@@ -274,10 +356,22 @@ export default function PedidosPage() {
           <h1 className="text-3xl font-bold">Pedidos y Ganancias</h1>
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => setShowManual((v) => !v)}
+              onClick={() => {
+                setShowManual((v) => !v);
+                setShowWithdraw(false);
+              }}
               className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-cyan-500 px-4 py-2 text-sm font-bold text-white shadow-lg transition hover:brightness-110"
             >
               {showManual ? "Cerrar" : "+ Registrar venta"}
+            </button>
+            <button
+              onClick={() => {
+                setShowWithdraw((v) => !v);
+                setShowManual(false);
+              }}
+              className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-sm font-bold text-amber-300 transition hover:bg-amber-500/25"
+            >
+              {showWithdraw ? "Cerrar" : "− Retirar dinero"}
             </button>
             <button onClick={load} className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5">
               Actualizar
@@ -287,6 +381,77 @@ export default function PedidosPage() {
             </a>
           </div>
         </div>
+
+        {/* FORMULARIO RETIRO DE DINERO */}
+        {showWithdraw && (
+          <form
+            onSubmit={submitWithdrawal}
+            className="space-y-4 rounded-3xl border border-amber-500/40 bg-zinc-900/90 p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-white">Registrar retiro de caja</h2>
+              <span className="text-xs text-amber-300">
+                Disponible actual ({periods.find((p) => p.id === period)?.label}):{" "}
+                <strong>{money(stats.availableCash)}</strong>
+              </span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-xs text-zinc-400">
+                Monto a retirar ($)
+                <input
+                  type="number"
+                  min={1}
+                  step="0.01"
+                  required
+                  placeholder="Ej: 15000"
+                  className={`${inputCls} mt-1`}
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                />
+              </label>
+
+              <label className="text-xs text-zinc-400">
+                Origen
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={withdrawMethod}
+                  onChange={(e) => setWithdrawMethod(e.target.value as "Efectivo" | "Mercado Pago")}
+                >
+                  <option value="Efectivo">💵 Efectivo</option>
+                  <option value="Mercado Pago">💳 Mercado Pago</option>
+                </select>
+              </label>
+
+              <label className="text-xs text-zinc-400">
+                Motivo / Nota (opcional)
+                <input
+                  type="text"
+                  placeholder="Ej: Retiro personal / Stock"
+                  className={`${inputCls} mt-1`}
+                  value={withdrawNote}
+                  onChange={(e) => setWithdrawNote(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+              <div className="text-sm text-zinc-400">
+                Caja restante después del retiro:{" "}
+                <strong className="text-white">
+                  {money(stats.availableCash - (Number(withdrawAmount) || 0))}
+                </strong>
+              </div>
+              <button
+                type="submit"
+                disabled={savingWithdraw || !withdrawAmount || Number(withdrawAmount) <= 0}
+                className="rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-bold text-black transition hover:bg-amber-300 disabled:opacity-50"
+              >
+                {savingWithdraw ? "Guardando..." : "Confirmar retiro"}
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* FORMULARIO VENTA MANUAL */}
         {showManual && (
@@ -414,7 +579,7 @@ export default function PedidosPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-white/10 bg-zinc-900/80 p-3.5">
               <p className="text-xs text-zinc-400">Facturado (prod.)</p>
               <p className="mt-1 text-lg font-bold text-white sm:text-xl">{money(stats.revenue)}</p>
@@ -426,12 +591,69 @@ export default function PedidosPage() {
             <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
               <p className="text-xs text-emerald-300">Ganancia neta</p>
               <p className="mt-1 text-lg font-extrabold text-emerald-400 sm:text-xl">{money(stats.profit)}</p>
+              {stats.withdrawn > 0 && (
+                <p className="mt-0.5 text-[11px] text-emerald-200/80">
+                  Sin retirar: <strong>{money(stats.netProfitAfterWithdrawals)}</strong>
+                </p>
+              )}
             </div>
             <div className="rounded-2xl border border-white/10 bg-zinc-900/80 p-3.5">
               <p className="text-xs text-zinc-400">Envíos cobrados</p>
               <p className="mt-1 text-lg font-bold text-fuchsia-400 sm:text-xl">{money(stats.shipping)}</p>
             </div>
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5">
+              <p className="text-xs text-amber-300">Retirado</p>
+              <p className="mt-1 text-lg font-bold text-amber-400 sm:text-xl">−{money(stats.withdrawn)}</p>
+            </div>
+            <div className="rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-3.5">
+              <p className="text-xs text-cyan-300">Disponible en caja</p>
+              <p className="mt-1 text-lg font-extrabold text-cyan-400 sm:text-xl">{money(stats.availableCash)}</p>
+            </div>
           </div>
+
+          {periodWithdrawals.length > 0 && (
+            <div className="border-t border-white/10 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowWithdrawList((v) => !v)}
+                className="flex w-full items-center justify-between text-xs font-semibold text-amber-300 hover:text-amber-200"
+              >
+                <span>
+                  Ver retiros del período ({periodWithdrawals.length})
+                </span>
+                <span>{showWithdrawList ? "Ocultar ▲" : "Mostrar ▼"}</span>
+              </button>
+
+              {showWithdrawList && (
+                <ul className="mt-2.5 space-y-1.5">
+                  {periodWithdrawals.map((w) => (
+                    <li
+                      key={w.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-zinc-900/70 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-white">{w.note || "Retiro"}</span>
+                        <span className="ml-2 text-zinc-500">
+                          {new Date(w.created_at).toLocaleString("es-AR")}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold text-amber-400">−{money(w.amount)}</span>
+                        <button
+                          type="button"
+                          onClick={() => deleteWithdrawal(w.id)}
+                          className="text-zinc-500 hover:text-red-400"
+                          title="Eliminar retiro"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </section>
 
         {/* TABS DE PEDIDOS */}
