@@ -33,9 +33,19 @@ export default function Catalog({ products }: { products: Product[] }) {
       if (!q) return true;
       return norm([p.name, p.description ?? "", p.brand ?? "", p.category ?? ""].join(" ")).includes(q);
     });
+
+    // Primero aplica el orden seleccionado
     if (sort === "menor") list = [...list].sort((a, b) => Number(a.price) - Number(b.price));
     if (sort === "mayor") list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
     if (sort === "az") list = [...list].sort((a, b) => a.name.localeCompare(b.name, "es"));
+
+    // Siempre manda los que están sin stock al final del todo
+    list = [...list].sort((a, b) => {
+      const aOut = a.stock <= 0 ? 1 : 0;
+      const bOut = b.stock <= 0 ? 1 : 0;
+      return aOut - bOut;
+    });
+
     return list;
   }, [products, query, category, brand, sort, onlyStock]);
 
